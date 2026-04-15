@@ -75,6 +75,24 @@ class IntentMandate(BaseModel):
       description="When the intent mandate expires, in ISO 8601 format.",
   )
 
+  # AP2 spec Section 4.1.2 lists "Chargeable Payment Methods: A list or
+  # category of payment methods the user has authorized for the transaction"
+  # as a component of the IntentMandate, but v0.1 defines no schema for this
+  # field. We store the credentials-provider alias as a placeholder.
+  # Used in HOOTL flows only: the user pre-authorises a payment method at
+  # delegation time so the agent can pay without the user being present. It
+  # must be set BEFORE cosign_intent_mandate so it is included in what the
+  # user's identity is bound to.
+  # See: https://ap2-protocol.org/specification/#412-the-intent-mandate
+  payment_method_reference: Optional[str] = Field(
+      None,
+      description=(
+          "The alias or reference to the payment method the user has"
+          " pre-authorised for autonomous use. Maps to the 'Chargeable Payment"
+          " Methods' component of AP2 spec Section 4.1.2."
+      ),
+  )
+
   # AP2 EXTENSION (OneID demo): The AP2 spec describes the IntentMandate as
   # "cryptographically signed by the user" for human-not-present flows and
   # defines no field for a user-side identity credential (Section 4.1.2).

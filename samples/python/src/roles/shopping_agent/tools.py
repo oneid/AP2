@@ -34,6 +34,7 @@ from .remote_agents import oneid_identity_provider_client
 from ap2.types.contact_picker import ContactAddress
 from ap2.types.mandate import CART_MANDATE_DATA_KEY
 from ap2.types.mandate import CartMandate
+from ap2.types.mandate import IntentMandate
 from ap2.types.mandate import PAYMENT_MANDATE_DATA_KEY
 from ap2.types.mandate import PaymentMandate
 from ap2.types.mandate import PaymentMandateContents
@@ -92,18 +93,20 @@ async def request_identity_verification(
   """Requests identity verification from the OneID Identity Provider.
 
   Sends an A2A request to OneID and returns the challenge text to present
-  to the user. Must be called after update_cart so the credential can be
-  scoped to the CartMandate's expiry window.
+  to the user. Works in both HITL and HOOTL flows:
+  - HITL: called after update_cart; credential is scoped to the CartMandate's
+    expiry (the transaction window).
+  - HOOTL: called after create_intent_mandate; credential is scoped to the
+    IntentMandate's expiry (the delegation window).
 
   Stores the OneID task ID in state for use by complete_identity_verification.
 
-  AP2 EXTENSION (OneID demo): Identity verification at cart co-signing time
-  is outside the AP2 spec. The spec states the Cart Mandate should contain
-  "verifiable identities for the payer and payee" and be "cryptographically
-  signed by the user, binding their identity and authorization to a specific
-  transaction", but defines no field for user-side identity or when the
-  credential is obtained.
-  See: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
+  AP2 EXTENSION (OneID demo): The AP2 spec does not define when or how a
+  user-side identity credential is obtained for either HITL or HOOTL flows.
+  In HITL we obtain it at cart co-signing time; in HOOTL at intent-signing
+  time. Neither is described in the spec.
+  HITL ref: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
+  HOOTL ref: https://ap2-protocol.org/specification/#412-the-intent-mandate
 
   Args:
     tool_context: The ADK supplied tool context.
@@ -112,16 +115,30 @@ async def request_identity_verification(
   Returns:
     The challenge display text to show to the user.
   """
-  cart_mandate: CartMandate = tool_context.state["cart_mandate"]
+  # Scope the credential to whichever mandate is active in this session.
+  # In HITL the CartMandate is present after update_cart; in HOOTL only the
+  # IntentMandate exists (no cart has been selected yet).
+  cart_mandate = tool_context.state.get("cart_mandate")
+  intent_mandate = tool_context.state.get("intent_mandate")
+  if cart_mandate:
+    valid_until = cart_mandate.contents.cart_expiry
+  elif intent_mandate:
+    valid_until = intent_mandate.intent_expiry
+  else:
+    valid_until = None
+
+  # shopping_context_id is set by find_products; in HOOTL (no find_products
+  # call) it may not be present, so we omit it rather than raise a KeyError.
+  context_id = tool_context.state.get("shopping_context_id")
+  builder = A2aMessageBuilder()
+  if context_id:
+    builder = builder.set_context_id(context_id)
   message = (
-      A2aMessageBuilder()
-      .set_context_id(tool_context.state["shopping_context_id"])
+      builder
       .add_text("verify_identity")
       .add_data("verification_requirements", {
           "age_over_18": True,
-          # Scope the credential to the CartMandate's expiry so it cannot be
-          # reused beyond the transaction it was issued for.
-          "valid_until": cart_mandate.contents.cart_expiry,
+          "valid_until": valid_until,
       })
       .add_data("debug_mode", debug_mode)
       .build()
@@ -150,13 +167,13 @@ async def complete_identity_verification(
 
   Re-sends the verification request to OneID with the user's response using
   the existing task ID, mirroring the OTP challenge-response pattern. Stores
-  the resulting credential in state for use by cosign_cart_mandate.
+  the resulting credential in state for use by cosign_cart_mandate (HITL) or
+  cosign_intent_mandate (HOOTL).
 
-  AP2 EXTENSION (OneID demo): Storing the credential here and reusing it at
-  Cart Mandate co-signing time is not described in the AP2 spec. The
-  credential is scoped to the CartMandate's expiry so it cannot be reused
-  beyond this session.
-  See: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
+  AP2 EXTENSION (OneID demo): Storing the credential here for reuse at
+  mandate co-signing time is not described in the AP2 spec.
+  HITL ref: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
+  HOOTL ref: https://ap2-protocol.org/specification/#412-the-intent-mandate
 
   Args:
     confirmation: The user's confirmation response.
@@ -172,15 +189,26 @@ async def complete_identity_verification(
         "No OneID task ID found. Call request_identity_verification first."
     )
 
-  cart_mandate: CartMandate = tool_context.state["cart_mandate"]
+  cart_mandate = tool_context.state.get("cart_mandate")
+  intent_mandate = tool_context.state.get("intent_mandate")
+  if cart_mandate:
+    valid_until = cart_mandate.contents.cart_expiry
+  elif intent_mandate:
+    valid_until = intent_mandate.intent_expiry
+  else:
+    valid_until = None
+
+  context_id = tool_context.state.get("shopping_context_id")
+  builder = A2aMessageBuilder()
+  if context_id:
+    builder = builder.set_context_id(context_id)
   message = (
-      A2aMessageBuilder()
-      .set_context_id(tool_context.state["shopping_context_id"])
+      builder
       .set_task_id(oneid_task_id)
       .add_text("verify_identity")
       .add_data("verification_requirements", {
           "age_over_18": True,
-          "valid_until": cart_mandate.contents.cart_expiry,
+          "valid_until": valid_until,
       })
       .add_data("challenge_response", confirmation)
       .add_data("debug_mode", debug_mode)
@@ -262,6 +290,98 @@ def cosign_cart_mandate(tool_context: ToolContext) -> str:
       f"Framework: {subject.get('framework')}, "
       f"assurance level: {subject.get('assurance_level')}. "
       f"The merchant's cart offer is now bound to the user's verified identity."
+  )
+
+
+def set_hootl_payment_method(
+    payment_method_alias: str,
+    tool_context: ToolContext,
+) -> str:
+  """Records the pre-authorised payment method on the current IntentMandate.
+
+  In HOOTL flows the user authorises a payment method at delegation time so
+  the agent can pay without the user being present. Must be called after
+  the payment_method_collector returns and BEFORE cosign_intent_mandate, so
+  that the payment authorisation is part of what the user's identity is bound
+  to when the IntentMandate is co-signed.
+
+  AP2 spec Section 4.1.2 lists "Chargeable Payment Methods" as a component
+  of the IntentMandate; v0.1 defines no field schema for it. We store the
+  credentials-provider alias as a placeholder for that data.
+  See: https://ap2-protocol.org/specification/#412-the-intent-mandate
+
+  Args:
+    payment_method_alias: The alias returned by the payment_method_collector.
+    tool_context: The ADK supplied tool context.
+
+  Returns:
+    Confirmation that the payment method was recorded on the IntentMandate.
+  """
+  intent_mandate: IntentMandate = tool_context.state.get("intent_mandate")
+  if not intent_mandate:
+    raise RuntimeError(
+        "No IntentMandate in state. Call create_intent_mandate first."
+    )
+  intent_mandate.payment_method_reference = payment_method_alias
+  tool_context.state["intent_mandate"] = intent_mandate
+  return (
+      f"Payment method '{payment_method_alias}' recorded on IntentMandate."
+      f" It will be included in the co-signed mandate."
+  )
+
+
+def cosign_intent_mandate(tool_context: ToolContext) -> str:
+  """Attaches the verified OneID identity credential to the current IntentMandate.
+
+  This is the HOOTL co-signing step that binds the user's verified identity to
+  their delegation authority. In HOOTL flows, the IntentMandate is what the
+  user signs "instead of" the CartMandate (AP2 spec Section 5.2), making it
+  the correct artefact to carry the identity credential.
+
+  Must be called after complete_identity_verification.
+
+  AP2 EXTENSION (OneID demo): The AP2 spec describes the IntentMandate as
+  "cryptographically signed by the user" for HOOTL flows (Section 4.1.2) but
+  defines no field for embedding a third-party identity credential within it.
+  We add `identity_credential` here so the user's verified identity is
+  inseparable from the mandate that authorises autonomous action on their
+  behalf.
+  See: https://ap2-protocol.org/specification/#412-the-intent-mandate
+
+  Args:
+    tool_context: The ADK supplied tool context.
+
+  Returns:
+    A confirmation message describing the co-signing result.
+  """
+  intent_mandate: IntentMandate = tool_context.state.get("intent_mandate")
+  if not intent_mandate:
+    raise RuntimeError(
+        "No intent mandate found in state. Call create_intent_mandate first."
+    )
+
+  identity_credential = tool_context.state.get("identity_credential")
+  if not identity_credential:
+    return (
+        "No OneID identity credential found in state — IntentMandate not"
+        " co-signed. Identity verification may not have been completed."
+    )
+
+  intent_mandate.identity_credential = (
+      base64.urlsafe_b64encode(
+          json.dumps(identity_credential, separators=(",", ":")).encode()
+      ).decode().rstrip("=")
+  )
+  tool_context.state["intent_mandate"] = intent_mandate
+
+  subject = identity_credential.get("credential_subject", {})
+  scopes = ", ".join(subject.get("verified_scopes", []))
+  return (
+      f"IntentMandate co-signed with verified OneID identity. "
+      f"Verified scopes: {scopes}. "
+      f"Framework: {subject.get('framework')}, "
+      f"assurance level: {subject.get('assurance_level')}. "
+      f"The user's delegation authority is now bound to their verified identity."
   )
 
 
