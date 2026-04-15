@@ -46,15 +46,6 @@ from common import message_utils
 from common.system_utils import DEBUG_MODE_INSTRUCTIONS
 
 
-_AGE_RESTRICTED_KEYWORDS = [
-    "wine", "beer", "ale", "lager", "stout", "cider",
-    "whisky", "whiskey", "vodka", "gin", "rum", "brandy",
-    "champagne", "prosecco", "spirit", "liqueur", "bourbon",
-    "alcohol", "tobacco", "cigarette", "cigar", "vape",
-    "age 18+", "[age 18+ required]",
-]
-
-
 async def find_items_workflow(
     data_parts: list[dict[str, Any]],
     updater: TaskUpdater,
@@ -73,10 +64,6 @@ async def find_items_workflow(
 
         You MUST exclude all branding from the PaymentItem `label` field.
 
-        If any item is typically age-restricted (alcohol, wine, beer, spirits,
-        tobacco, or cigarettes), you MUST append ' [Age 18+ required]' to that
-        item's label field.
-
     %s
         """ % DEBUG_MODE_INSTRUCTIONS
 
@@ -90,12 +77,6 @@ async def find_items_workflow(
   )
   try:
     items: list[PaymentItem] = llm_response.parsed
-
-    age_verification_required = any(
-        any(kw in item.label.lower() for kw in _AGE_RESTRICTED_KEYWORDS)
-        for item in items
-    )
-
     current_time = datetime.now(timezone.utc)
     item_count = 0
     for item in items:
@@ -110,9 +91,6 @@ async def find_items_workflow(
     risk_data = _collect_risk_data(updater)
     updater.add_artifact([
         Part(root=DataPart(data={"risk_data": risk_data})),
-    ])
-    updater.add_artifact([
-        Part(root=DataPart(data={"age_verification_required": age_verification_required})),
     ])
     await updater.complete()
   except ValidationError as e:

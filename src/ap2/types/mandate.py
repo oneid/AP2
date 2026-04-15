@@ -75,6 +75,24 @@ class IntentMandate(BaseModel):
       description="When the intent mandate expires, in ISO 8601 format.",
   )
 
+  # AP2 EXTENSION (OneID demo): The AP2 spec describes the IntentMandate as
+  # "cryptographically signed by the user" for human-not-present flows
+  # (Section 4.1.2) but defines no field for a user-side identity credential
+  # on either flow variant. We attach the OneID credential here at
+  # intent-confirmation time — co-signing regardless of HITL/HOOTL — because
+  # the agent cannot reliably distinguish the two flows at that moment, and
+  # binding identity to the earliest user-authorised artefact is the stronger
+  # security posture in either case.
+  # See: https://ap2-protocol.org/specification/#412-the-intent-mandate
+  identity_credential: Optional[str] = Field(
+      None,
+      description=(
+          "AP2 EXTENSION: A base64url-encoded JWT Verifiable Credential issued"
+          " by OneID, binding the verified identity of the user to this"
+          " IntentMandate at the point of user confirmation."
+      ),
+  )
+
 
 class CartContents(BaseModel):
   """The detailed contents of a cart.
@@ -111,6 +129,30 @@ class CartMandate(BaseModel):
   """
 
   contents: CartContents = Field(..., description="The contents of the cart.")
+
+  # AP2 EXTENSION (OneID demo): The AP2 spec states the Cart Mandate contains
+  # "verifiable identities for the payer and payee" and is "cryptographically
+  # signed by the user, binding their identity and authorization to a specific
+  # transaction", but defines no field for user-side identity.
+  # See: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
+  #
+  # This field carries the base64url-encoded OneID JWT Verifiable Credential,
+  # obtained when the user verified their identity at intent-confirmation time.
+  # The credential is scoped to the IntentMandate's expiry (intent_expiry) and
+  # is reused here without re-authentication.
+  #
+  # In a future AP2 revision, a field such as `payer_identity_credential` or
+  # `user_authorization` on CartMandate would be the appropriate home for this.
+  # See the AP2 roadmap: https://ap2-protocol.org/specification/#roadmap
+  identity_credential: Optional[str] = Field(
+      None,
+      description=(
+          "AP2 EXTENSION: A base64url-encoded JWT Verifiable Credential issued"
+          " by OneID, attesting to the verified identity of the user who"
+          " confirmed this cart. Scoped to the IntentMandate expiry."
+      ),
+  )
+
   merchant_authorization: Optional[str] = Field(
       None,
       description=(""" A base64url-encoded JSON Web Token (JWT) that digitally

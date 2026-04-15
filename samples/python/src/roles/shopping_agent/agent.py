@@ -49,22 +49,21 @@ root_agent = RetryingLlmAgent(
           1. Delegate to the `shopper` agent to collect the products the user
              is interested in purchasing. The `shopper` agent will return a
              message indicating if the chosen cart mandate is ready or not.
-          1b. After the shopper agent returns: if the shopper's response
-              mentions that age verification is required (e.g. for alcohol or
-              other age-restricted items), call `request_identity_verification`.
-              Present the challenge text returned to the user exactly as given.
-          1c. Once the user confirms (any non-empty response is accepted for
-              this demo), call `complete_identity_verification` with their
-              response. Show the verification result to the user before
-              continuing to step 2.
           2. Once a success message is received, delegate to the
             `shipping_address_collector` agent to collect the user's shipping
             address.
           3. The shipping_address_collector agent will return the user's
              shipping address. Display the shipping address to the user.
           4. Once you have the shipping address, call the `update_cart` tool to
-             update the cart. You will receive a new, signed `CartMandate`
-             object.
+             update the cart with the merchant.
+          4b. Display the updated cart to the user — show the item, shipping
+              address, and final total including shipping. Then ask:
+              "Your cart is ready. To complete this purchase as a verified
+              user, your confirmed identity from OneID will be bound to this
+              cart. Shall I co-sign it on your behalf?"
+          4c. Once the user confirms, call the `cosign_cart_mandate` tool and
+              show the result to the user (e.g. "Done — your cart has been
+              co-signed with your verified OneID identity.").
           5. Delegate to the `payment_method_collector` agent to collect the
              user's payment method.
           6. The `payment_method_collector` agent will return the user's
@@ -79,7 +78,11 @@ root_agent = RetryingLlmAgent(
                human-readable format) and how long it can be refunded (in a
                human-readable format). In a second block, show the shipping
                address. Format it all nicely. In a third block, show the user's
-               payment method alias. Format it nicely.
+               payment method alias. Format it nicely. In a fourth block titled
+               'Identity Verification', show the verified scopes (e.g.
+               age_over_18, openid), the framework (UK_DIATF), and assurance
+               level from the OneID credential, and note that both the
+               IntentMandate and CartMandate have been co-signed.
           10. Confirm with the user they want to purchase the selected item
               using the selected form of payment.
           11. When the user confirms purchase call the following tools in order:
@@ -95,11 +98,12 @@ root_agent = RetryingLlmAgent(
               text titled 'Payment Receipt'. Ensure its contents includes
               price, shipping, tax and total price. In a second block, show the
               shipping address. Format it all nicely. In a third block, show the
-              user's payment method alias. Format it nicely and give it to the
-              user. If identity verification was performed, include a fourth
-              block titled 'Identity Verification' showing: bank used,
-              framework (UK_DIATF), assurance level, and age_over_18
-              confirmation.
+              user's payment method alias. Format it nicely. If identity
+              verification was performed, include a fourth block titled
+              'Identity Verification' showing: the verified scopes (e.g.
+              age_over_18, openid), framework (UK_DIATF), assurance level,
+              and a note that the IntentMandate and CartMandate were both
+              co-signed with the OneID credential.
 
          Scenario 2:
          The user first wants you to describe all the data passed between you,
@@ -120,11 +124,10 @@ root_agent = RetryingLlmAgent(
              you can say 'I want to buy a pair of shoes'"
           """ % DEBUG_MODE_INSTRUCTIONS,
     tools=[
+        tools.cosign_cart_mandate,
         tools.create_payment_mandate,
         tools.initiate_payment,
         tools.initiate_payment_with_otp,
-        tools.request_identity_verification,
-        tools.complete_identity_verification,
         tools.send_signed_payment_mandate_to_credentials_provider,
         tools.sign_mandates_on_user_device,
         tools.update_cart,

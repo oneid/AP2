@@ -1,26 +1,16 @@
-# Copyright 2025 Google LLC
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 """Tools for the OneID Identity Provider Agent.
 
-OneID verifies user identity via UK Open Banking. The verification flow
-mirrors the OTP challenge pattern used by the merchant payment processor:
+OneID verifies user identity and returns a JWT Verifiable Credential
+containing the verified claims (scopes) requested by the Relying Party.
+The verification method (e.g. UK Open Banking, document scan) is an
+implementation detail not exposed to the RP — only the verified scopes
+and assurance level are returned.
 
+The verification flow mirrors the OTP challenge pattern:
   1. First call (current_task is None):  issue an identity challenge.
   2. Second call (same task_id, challenge_response present): validate the
-     response and return a mock JWT Verifiable Credential containing verified
-     claims (age_over_18, bank, framework, assurance_level).
+     response and return a mock JWT VC containing verified_scopes,
+     assurance_level, and framework.
 """
 
 from datetime import datetime
@@ -62,6 +52,13 @@ async def handle_verify_identity(
     updater: The task updater for managing task state.
     current_task: The current task, or None if this is a new request.
   """
+  verification_requirements = (
+      message_utils.find_data_part("verification_requirements", data_parts) or {}
+  )
+  # Scope the credential to the IntentMandate's expiry so it cannot be reused
+  # beyond the transaction session it was issued for.
+  valid_until = verification_requirements.get("valid_until")
+
   if current_task is None:
     await _raise_identity_challenge(updater)
     return
@@ -71,18 +68,20 @@ async def handle_verify_identity(
         message_utils.find_data_part("challenge_response", data_parts) or ""
     )
     if challenge_response:
-      await _complete_identity_verification(updater)
+      await _complete_identity_verification(updater, valid_until=valid_until)
     else:
       # Re-issue the challenge if no response was provided.
       await _raise_identity_challenge(updater)
 
 
 async def _raise_identity_challenge(updater: TaskUpdater) -> None:
-  """Issues the OneID bank-authentication challenge.
+  """Issues the OneID identity verification challenge.
 
-  In a real OneID flow the user would be redirected to their banking app to
-  authenticate. Here we mock this as a chat-based confirmation, matching the
-  same pattern the demo uses for the OTP challenge.
+  In a real OneID flow the user would be redirected to their chosen
+  identity provider (e.g. their bank via UK Open Banking, or a document
+  scan service) to authenticate. Here we mock this as a chat-based
+  confirmation, matching the same pattern the demo uses for the OTP
+  challenge.
 
   Args:
     updater: The task updater.
@@ -90,11 +89,11 @@ async def _raise_identity_challenge(updater: TaskUpdater) -> None:
   challenge_data = {
       "type": "identity_verification",
       "display_text": (
-          "OneID needs to verify your age for this purchase. Your bank "
-          "(Lloyds Bank) will confirm you are 18+ via UK Open Banking. "
-          "In a real flow you would be redirected to your banking app to "
-          "authenticate with biometrics or PIN. "
-          "(Demo: type 'confirm' to simulate completing bank authentication)"
+          "OneID needs to verify your identity for this purchase. "
+          "In a real flow you would be redirected to your chosen identity "
+          "provider to authenticate (e.g. via UK Open Banking or document "
+          "scan). OneID will confirm the requested claims on your behalf. "
+          "(Demo: type 'confirm' to simulate completing identity verification)"
       ),
   }
   text_part = TextPart(text="Identity verification required.")
@@ -105,7 +104,10 @@ async def _raise_identity_challenge(updater: TaskUpdater) -> None:
   await updater.requires_input(message=message)
 
 
-async def _complete_identity_verification(updater: TaskUpdater) -> None:
+async def _complete_identity_verification(
+    updater: TaskUpdater,
+    valid_until: str | None = None,
+) -> None:
   """Returns the mock JWT Verifiable Credential after successful authentication.
 
   In production OneID would return a signed JWT VC from https://oneid.uk.
@@ -114,15 +116,21 @@ async def _complete_identity_verification(updater: TaskUpdater) -> None:
 
   Args:
     updater: The task updater.
+    valid_until: ISO 8601 expiry copied from the IntentMandate's intent_expiry.
+      When present, the credential is scoped to this time so it cannot be
+      reused beyond the current transaction session.
   """
+  # The credential_subject contains only the verified claims (scopes) that
+  # were requested and confirmed. The verification method (e.g. which bank
+  # or document provider was used) is an internal OneID detail and is NOT
+  # returned to the Relying Party.
   credential = {
       "type": "VerifiableCredential",
       "issuer": "https://oneid.uk",
       "issuance_date": datetime.now(timezone.utc).isoformat(),
       "credential_subject": {
+          "verified_scopes": ["age_over_18", "openid"],
           "age_over_18": True,
-          "verification_method": "uk_open_banking",
-          "bank": "Lloyds Bank",
           "assurance_level": "high",
           "framework": "UK_DIATF",
       },
@@ -131,6 +139,9 @@ async def _complete_identity_verification(updater: TaskUpdater) -> None:
           "jwt": _MOCK_JWT,
       },
   }
+  if valid_until:
+    # Bind the credential lifetime to the IntentMandate's expiry.
+    credential["expiration_date"] = valid_until
   data_part = DataPart(data={IDENTITY_CREDENTIAL_DATA_KEY: credential})
   await updater.add_artifact([Part(root=data_part)])
   success_message = updater.new_agent_message(
