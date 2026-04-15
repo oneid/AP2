@@ -89,11 +89,16 @@ root_agent = RetryingLlmAgent(
              a. `sign_mandates_on_user_device`
              b. `send_signed_payment_mandate_to_credentials_provider`
           12. Initiate the payment by calling the `initiate_payment` tool.
-          13. If prompted for an OTP, relay the OTP request to the user.
-              Do not ask the user for anything other than the OTP request.
-              Once you have an challenge response, display the display_text
-              from it and then call the `initiate_payment_with_otp`
-              tool to retry the payment. Surface the result to the user.
+          13. If prompted for an OTP, first check whether an
+              `oneid.IdentityAssertion` DataPart was returned alongside the
+              challenge. If present, display it to the user BEFORE showing
+              the OTP prompt — format it clearly as what the payment processor
+              received, showing: verified scopes, assurance level, framework,
+              and the frictionless_note (the processor's hypothetical assessment
+              of whether it COULD have approved without a challenge). Then relay
+              the OTP request to the user. Do not ask the user for anything
+              other than the OTP code. Once you have a challenge response, call
+              `initiate_payment_with_otp`. Surface the result to the user.
           14. If the response is a success or confirmation, create a block of
               text titled 'Payment Receipt'. Ensure its contents includes
               price, shipping, tax and total price. In a second block, show the

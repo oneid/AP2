@@ -18,8 +18,10 @@ Each agent uses individual tools to handle distinct tasks throughout the
 shopping and purchasing process.
 """
 
+import base64
 from datetime import datetime
 from datetime import timezone
+import json
 import logging
 import os
 from typing import Any
@@ -93,8 +95,10 @@ async def _handle_payment_mandate(
     debug_mode: Whether the agent is in debug mode.
     payment_method: The payment method to use (e.g., 'CARD', 'x402').
   """
+  identity_assertion = _extract_identity_assertion(payment_mandate)
+
   if current_task is None:
-    await _raise_challenge(updater)
+    await _raise_challenge(updater, identity_assertion=identity_assertion)
     return
 
   if current_task.status.state == TaskState.input_required:
@@ -110,6 +114,7 @@ async def _handle_payment_mandate(
 
 async def _raise_challenge(
     updater: TaskUpdater,
+    identity_assertion: dict | None = None,
 ) -> None:
   """Raises a transaction challenge.
 
@@ -117,9 +122,48 @@ async def _raise_challenge(
   have an issuer in the demo, so we raise the challenge here. For concreteness,
   we are using an OTP challenge in this sample.
 
+  If a OneID identity assertion is present in the PaymentMandate, it is
+  surfaced here to show what the payment processor / issuer can see and
+  how they might use it in a real authorisation decision.
+
   Args:
     updater: The task updater.
+    identity_assertion: Optional OneID identity credential extracted from
+      PaymentMandate.user_authorization, if present.
   """
+  parts = []
+
+  if identity_assertion:
+    subject = identity_assertion.get("credential_subject", {})
+    assurance = subject.get("assurance_level", "")
+    framework = subject.get("framework", "")
+    # Assess whether the trust signal is sufficient for frictionless auth.
+    # In a real bilateral agreement, the issuer's risk engine would make
+    # this determination. Here we simulate the decision criteria.
+    frictionless_eligible = assurance == "high" and framework == "UK_DIATF"
+    frictionless_note = (
+        "This transaction carries a verified identity credential with high "
+        "assurance under UK_DIATF. Under a bilateral agreement with OneID, "
+        "an issuer COULD choose to approve this transaction frictionlessly "
+        "without an OTP challenge. In this demo, standard OTP applies."
+        if frictionless_eligible
+        else (
+            "No OneID credential with sufficient assurance was found. "
+            "Standard OTP challenge required."
+        )
+    )
+    identity_data = {
+        "issuer": identity_assertion.get("issuer"),
+        "verified_scopes": subject.get("verified_scopes", []),
+        "assurance_level": assurance,
+        "framework": framework,
+        "frictionless_eligible": frictionless_eligible,
+        "frictionless_note": frictionless_note,
+    }
+    parts.append(
+        Part(root=DataPart(data={"oneid.IdentityAssertion": identity_data}))
+    )
+
   challenge_data = {
       "type": "otp",
       "display_text": (
@@ -129,13 +173,12 @@ async def _raise_challenge(
           "(Demo only hint: the code is 123)"
       ),
   }
-  text_part = TextPart(
+  parts.append(Part(root=TextPart(
       text="Please provide the challenge response to complete the payment."
-  )
-  data_part = DataPart(data={"challenge": challenge_data})
-  message = updater.new_agent_message(
-      parts=[Part(root=text_part), Part(root=data_part)]
-  )
+  )))
+  parts.append(Part(root=DataPart(data={"challenge": challenge_data})))
+
+  message = updater.new_agent_message(parts=parts)
   await updater.requires_input(message=message)
 
 
@@ -371,6 +414,27 @@ async def _send_payment_receipt_to_credentials_provider(
       .add_data("debug_mode", debug_mode)
   )
   await credentials_provider.send_a2a_message(message_builder.build())
+
+
+def _extract_identity_assertion(payment_mandate: PaymentMandate) -> dict | None:
+  """Extracts the OneID identity credential from PaymentMandate.user_authorization.
+
+  The user_authorization field carries a base64url-encoded JSON payload
+  produced by sign_mandates_on_user_device, binding the mandate hashes to
+  any OneID identity credential obtained during the shopping session.
+
+  Returns the identity_credential dict if present, or None.
+  """
+  user_auth = payment_mandate.user_authorization
+  if not user_auth:
+    return None
+  try:
+    # Restore stripped base64 padding before decoding.
+    padded = user_auth + "=" * (4 - len(user_auth) % 4)
+    payload = json.loads(base64.urlsafe_b64decode(padded))
+    return payload.get("identity_credential")
+  except Exception:
+    return None
 
 
 def _create_text_parts(*texts: str) -> list[Part]:

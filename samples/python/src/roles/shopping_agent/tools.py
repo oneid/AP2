@@ -318,9 +318,14 @@ def sign_mandates_on_user_device(tool_context: ToolContext) -> str:
 
   identity_credential = tool_context.state.get("identity_credential")
   if identity_credential:
-    # Co-sign: bind the OneID identity credential to this specific transaction.
-    # The credential asserts verified identity (age, bank, framework) and is
-    # now inseparable from the mandate hashes it signs over.
+    # AP2 EXTENSION (OneID demo): The AP2 spec defines user_authorization as
+    # a verifiable presentation containing transaction_data (hashes of the
+    # CartMandate and PaymentMandateContents). It does not define a field for
+    # embedding a third-party identity credential within that payload.
+    # We add `identity_credential` here to bind the OneID VC to the mandate
+    # hashes, making the verified identity assertion cryptographically
+    # inseparable from the transaction authorization.
+    # See: https://ap2-protocol.org/specification/#413-the-payment-mandate-for-ai-agent-visibility-to-payments-ecosystem
     authorization_payload["identity_credential"] = identity_credential
 
   payload_bytes = json.dumps(authorization_payload, separators=(",", ":")).encode()
