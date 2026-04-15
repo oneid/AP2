@@ -1,0 +1,25 @@
+{
+  "name": "OneIDIdentityProvider",
+  "description": "An agent that verifies user identity using bank-verified data via OneID.",
+  "capabilities": {
+    "extensions": [
+      {
+        "uri": "https://github.com/google-agentic-commerce/ap2/v1",
+        "description": "Supports the Agent Payments Protocol.",
+        "required": true
+      }
+    ]
+  },
+  "skills": [
+    {
+      "id": "identity-verification",
+      "name": "Identity Verification",
+      "description": "Verifies user identity and age using UK bank authentication. Returns verified claims as a JWT Verifiable Credential.",
+      "tags": ["identity", "age-verification", "kyc"]
+    }
+  ],
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["application/json"],
+  "url": "http://localhost:8004/a2a/oneid_identity_provider",
+  "version": "1.0.0"
+}

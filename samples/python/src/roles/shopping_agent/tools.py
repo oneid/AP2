@@ -28,6 +28,7 @@ from google.adk.tools.tool_context import ToolContext
 
 from .remote_agents import credentials_provider_client
 from .remote_agents import merchant_agent_client
+from .remote_agents import oneid_identity_provider_client
 from ap2.types.contact_picker import ContactAddress
 from ap2.types.mandate import CART_MANDATE_DATA_KEY
 from ap2.types.mandate import CartMandate
@@ -82,6 +83,107 @@ async def update_cart(
   return updated_cart_mandate
 
 
+async def request_identity_verification(
+    tool_context: ToolContext,
+    debug_mode: bool = False,
+) -> str:
+  """Requests age/identity verification from the OneID Identity Provider.
+
+  Sends an A2A request to OneID and returns the challenge text to present
+  to the user. Stores the task ID for use in complete_identity_verification.
+
+  Args:
+    tool_context: The ADK supplied tool context.
+    debug_mode: Whether the agent is in debug mode.
+
+  Returns:
+    The challenge display text to show to the user.
+  """
+  message = (
+      A2aMessageBuilder()
+      .set_context_id(tool_context.state["shopping_context_id"])
+      .add_text("verify_identity")
+      .add_data("verification_requirements", {"age_over_18": True})
+      .add_data("debug_mode", debug_mode)
+      .build()
+  )
+  task = await oneid_identity_provider_client.send_a2a_message(message)
+  tool_context.state["oneid_task_id"] = task.id
+
+  # Extract challenge text from the task status message.
+  if task.status and task.status.message:
+    for part in (task.status.message.parts or []):
+      data = getattr(part.root, "data", None)
+      if data and "challenge" in data:
+        return data["challenge"].get("display_text", "")
+
+  return (
+      "OneID requires you to verify your age. "
+      "Type 'confirm' to simulate bank authentication."
+  )
+
+
+async def complete_identity_verification(
+    confirmation: str,
+    tool_context: ToolContext,
+    debug_mode: bool = False,
+) -> str:
+  """Completes identity verification with the user's confirmation.
+
+  Re-sends the identity verification request to OneID with the user's
+  confirmation (challenge response) using the existing task ID, mirroring
+  the OTP challenge-response pattern.
+
+  Args:
+    confirmation: The user's confirmation response.
+    tool_context: The ADK supplied tool context.
+    debug_mode: Whether the agent is in debug mode.
+
+  Returns:
+    Human-readable verification result including the verified claims.
+  """
+  oneid_task_id = tool_context.state.get("oneid_task_id")
+  if not oneid_task_id:
+    raise RuntimeError(
+        "No OneID task ID found. Call request_identity_verification first."
+    )
+
+  message = (
+      A2aMessageBuilder()
+      .set_context_id(tool_context.state["shopping_context_id"])
+      .set_task_id(oneid_task_id)
+      .add_text("verify_identity")
+      .add_data("verification_requirements", {"age_over_18": True})
+      .add_data("challenge_response", confirmation)
+      .add_data("debug_mode", debug_mode)
+      .build()
+  )
+  task = await oneid_identity_provider_client.send_a2a_message(message)
+
+  # Extract identity credential from artifacts.
+  identity_credential = None
+  for artifact in (task.artifacts or []):
+    for part in (artifact.parts or []):
+      data = getattr(part.root, "data", None)
+      if data and "oneid.IdentityCredential" in data:
+        identity_credential = data["oneid.IdentityCredential"]
+        break
+
+  if identity_credential:
+    tool_context.state["identity_credential"] = identity_credential
+    subject = identity_credential.get("credential_subject", {})
+    return (
+        f"Identity verification successful. "
+        f"Verified: age_over_18={subject.get('age_over_18')}, "
+        f"bank={subject.get('bank')}, "
+        f"framework={subject.get('framework')}, "
+        f"assurance_level={subject.get('assurance_level')}. "
+        f"Issuer: {identity_credential.get('issuer')}."
+    )
+
+  return "Identity verification failed or returned no credential."
+
+
 async def initiate_payment(tool_context: ToolContext, debug_mode: bool = False):
   """Initiates a payment using the payment mandate from state.
 
@@ -107,9 +209,16 @@ async def initiate_payment(tool_context: ToolContext, debug_mode: bool = False):
       .add_data("risk_data", risk_data)
       .add_data("shopping_agent_id", "trusted_shopping_agent")
       .add_data("debug_mode", debug_mode)
-      .build()
   )
-  task = await merchant_agent_client.send_a2a_message(outgoing_message_builder)
+  # Include identity credential as evidence if age verification was performed.
+  identity_credential = tool_context.state.get("identity_credential")
+  if identity_credential:
+    outgoing_message_builder.add_data(
+        "oneid.IdentityCredential", identity_credential
+    )
+  task = await merchant_agent_client.send_a2a_message(
+      outgoing_message_builder.build()
+  )
   store_receipt_if_present(task, tool_context)
   tool_context.state["initiate_payment_task_id"] = task.id
   return task.status

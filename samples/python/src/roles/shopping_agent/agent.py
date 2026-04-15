@@ -49,6 +49,14 @@ root_agent = RetryingLlmAgent(
           1. Delegate to the `shopper` agent to collect the products the user
              is interested in purchasing. The `shopper` agent will return a
              message indicating if the chosen cart mandate is ready or not.
+          1b. After the shopper agent returns: if the shopper's response
+              mentions that age verification is required (e.g. for alcohol or
+              other age-restricted items), call `request_identity_verification`.
+              Present the challenge text returned to the user exactly as given.
+          1c. Once the user confirms (any non-empty response is accepted for
+              this demo), call `complete_identity_verification` with their
+              response. Show the verification result to the user before
+              continuing to step 2.
           2. Once a success message is received, delegate to the
             `shipping_address_collector` agent to collect the user's shipping
             address.
@@ -88,7 +96,10 @@ root_agent = RetryingLlmAgent(
               price, shipping, tax and total price. In a second block, show the
               shipping address. Format it all nicely. In a third block, show the
               user's payment method alias. Format it nicely and give it to the
-              user.
+              user. If identity verification was performed, include a fourth
+              block titled 'Identity Verification' showing: bank used,
+              framework (UK_DIATF), assurance level, and age_over_18
+              confirmation.
 
          Scenario 2:
          The user first wants you to describe all the data passed between you,
@@ -112,6 +123,8 @@ root_agent = RetryingLlmAgent(
         tools.create_payment_mandate,
         tools.initiate_payment,
         tools.initiate_payment_with_otp,
+        tools.request_identity_verification,
+        tools.complete_identity_verification,
         tools.send_signed_payment_mandate_to_credentials_provider,
         tools.sign_mandates_on_user_device,
         tools.update_cart,

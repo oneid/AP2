@@ -130,6 +130,10 @@ echo "-> Starting the Card Processor Agent (port:8003 log:$LOG_DIR/mpp_agent.log
 $UV_RUN_CMD --package ap2-samples python -m roles.merchant_payment_processor_agent >"$LOG_DIR/mpp_agent.log" 2>&1 &
 pids+=($!)
 
+echo "-> Starting the OneID Identity Provider (port:8004 log:$LOG_DIR/oneid_identity_provider.log)..."
+$UV_RUN_CMD --package ap2-samples python -m roles.oneid_identity_provider >"$LOG_DIR/oneid_identity_provider.log" 2>&1 &
+pids+=($!)
+
 echo ""
 echo "All remote servers are starting."
 
