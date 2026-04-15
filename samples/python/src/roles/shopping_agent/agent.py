@@ -57,18 +57,28 @@ root_agent = RetryingLlmAgent(
           4. Once you have the shipping address, call the `update_cart` tool to
              update the cart with the merchant.
           4b. Display the updated cart to the user — show the item, shipping
-              address, and final total including shipping. Immediately (without
-              waiting for user input) call `request_identity_verification` and
-              append the challenge text it returns to the same response.
-              Do NOT ask "shall I proceed?" — the OneID challenge is the
-              single confirmation step.
+              address, and final total including shipping.
+              Check whether the shopper's response mentioned age verification
+              (look for "Age verification (18+) is required"):
+              - If age-restricted: include a clear note that this cart
+                contains age-restricted items and that OneID will verify the
+                user is 18+ before co-signing the cart mandate.
+              - If not age-restricted: note that OneID will verify the user's
+                identity and bind it to the cart mandate.
+              Immediately (without waiting for user input) call
+              `request_identity_verification` and append the challenge text
+              it returns to the same response. Do NOT ask "shall I proceed?"
+              — the OneID challenge is the single confirmation step.
           4c. Once the user responds (any non-empty reply is accepted in this
               demo), call `complete_identity_verification` with their response.
               Show the full verification result — verified scopes, framework,
-              and assurance level.
-          4d. Call the `cosign_cart_mandate` tool and show the result to the
-              user (e.g. "Done — your cart has been co-signed with your
-              verified OneID identity.").
+              and assurance level. If this was an age verification flow,
+              highlight the `age_over_18` scope prominently.
+          4d. Call the `cosign_cart_mandate` tool and show the result:
+              - If age-restricted: "Done — your cart has been co-signed.
+                Age verification (18+) confirmed via OneID."
+              - If not: "Done — your cart has been co-signed with your
+                verified OneID identity."
           5. Delegate to the `payment_method_collector` agent to collect the
              user's payment method.
           6. The `payment_method_collector` agent will return the user's
@@ -86,8 +96,11 @@ root_agent = RetryingLlmAgent(
                payment method alias. Format it nicely. In a fourth block titled
                'Identity Verification', show the verified scopes (e.g.
                age_over_18, openid), the framework (UK_DIATF), and assurance
-               level from the OneID credential, and note that the CartMandate
-               has been co-signed with the verified OneID identity.
+               level from the OneID credential. If the cart contained
+               age-restricted items, note explicitly that age_over_18 was
+               verified as required for this purchase. Note that the
+               CartMandate has been co-signed with the verified OneID
+               identity.
           10. Confirm with the user they want to purchase the selected item
               using the selected form of payment.
           11. When the user confirms purchase call the following tools in order:
@@ -113,7 +126,8 @@ root_agent = RetryingLlmAgent(
               'Identity Verification' showing: the verified scopes (e.g.
               age_over_18, openid), framework (UK_DIATF), assurance level,
               and a note that the CartMandate was co-signed with the verified
-              OneID identity.
+              OneID identity. If the cart contained age-restricted items,
+              note explicitly that age_over_18 was verified as required.
 
          Scenario 2:
          The user first wants you to describe all the data passed between you,

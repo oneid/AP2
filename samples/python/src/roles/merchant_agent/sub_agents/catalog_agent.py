@@ -46,6 +46,24 @@ from common import message_utils
 from common.system_utils import DEBUG_MODE_INSTRUCTIONS
 
 
+# Keywords used to detect age-restricted items in LLM-generated product labels.
+# This is a demo heuristic — in a production system the merchant's catalogue
+# would carry explicit age-restriction metadata rather than relying on keyword
+# matching.
+# AP2 EXTENSION: The AP2 spec does not define a mechanism for merchants to
+# signal age restrictions within a CartMandate or cart response. We add the
+# `age_verification_required` DataPart as a non-spec extension so the shopping
+# agent can trigger identity verification with the appropriate UX.
+# See: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
+_AGE_RESTRICTED_KEYWORDS = frozenset({
+    "wine", "beer", "ale", "lager", "stout", "cider",
+    "whisky", "whiskey", "vodka", "gin", "rum", "brandy",
+    "champagne", "prosecco", "spirit", "liqueur", "bourbon",
+    "alcohol", "tobacco", "cigarette", "cigar", "vape",
+    "age 18+", "[age 18+ required]",
+})
+
+
 async def find_items_workflow(
     data_parts: list[dict[str, Any]],
     updater: TaskUpdater,
@@ -63,6 +81,10 @@ async def find_items_workflow(
         complete, unique and realistic PaymentItem JSON objects.
 
         You MUST exclude all branding from the PaymentItem `label` field.
+
+        If any item is typically age-restricted (alcohol, wine, beer, spirits,
+        tobacco, or cigarettes), you MUST append ' [Age 18+ required]' to that
+        item's label field.
 
     %s
         """ % DEBUG_MODE_INSTRUCTIONS
@@ -88,9 +110,20 @@ async def find_items_workflow(
           updater,
           os.environ.get("PAYMENT_METHOD", "CARD"),
       )
+
+    # Dual-layer age restriction detection: the LLM was instructed to append
+    # '[Age 18+ required]' to restricted item labels; we also verify here with
+    # a deterministic keyword check so the flag is reliable regardless of LLM
+    # compliance. Both checks run — the label provides user-visible context.
+    age_verification_required = any(
+        any(kw in item.label.lower() for kw in _AGE_RESTRICTED_KEYWORDS)
+        for item in items
+    )
+
     risk_data = _collect_risk_data(updater)
     updater.add_artifact([
         Part(root=DataPart(data={"risk_data": risk_data})),
+        Part(root=DataPart(data={"age_verification_required": age_verification_required})),
     ])
     await updater.complete()
   except ValidationError as e:
