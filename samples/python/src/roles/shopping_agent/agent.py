@@ -19,7 +19,7 @@ The shopping agent's role is to engage with a user to:
 2. Help complete the purchase of their chosen items.
 
 The Google ADK powers this shopping agent, chosen for its simplicity and
-efficiency in developing robust LLM agents. 
+efficiency in developing robust LLM agents.
 """
 
 from . import tools
@@ -34,6 +34,8 @@ root_agent = RetryingLlmAgent(
     max_retries=5,
     model="gemini-2.5-flash",
     name="root_agent",
+    # disable extended thinking — not necessary with explicit instructions and causes slow responses
+    generate_content_config={"thinking_config": {"thinking_budget": 0}},
     instruction="""
           You are a shopping agent responsible for helping users find and
           purchase products from merchants.

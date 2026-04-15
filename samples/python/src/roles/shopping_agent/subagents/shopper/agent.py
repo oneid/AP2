@@ -33,6 +33,8 @@ shopper = RetryingLlmAgent(
     model="gemini-2.5-flash",
     name="shopper",
     max_retries=5,
+    # disable extended thinking — not necessary with explicit instructions and causes slow responses
+    generate_content_config={"thinking_config": {"thinking_budget": 0}},
     instruction="""
     You are an agent responsible for helping the user shop for products.
 
