@@ -74,19 +74,8 @@ shopper = RetryingLlmAgent(
         human-readable relative time (e.g., "in 1 hour", "in 2 days").
 
       After the breakdown, leave a blank line and end with: "Shall I proceed?"
-    4b. Once the user confirms the IntentMandate, call the
-        `request_identity_verification` tool. Present the challenge text it
-        returns to the user verbatim. This establishes who the real person
-        behind the transaction is, binding their verified identity to the
-        Cart Mandate that will be co-signed later in the flow.
-    4c. Once the user responds (any non-empty reply is accepted in this demo),
-        call `complete_identity_verification` with their response. Show the
-        full verification result to the user, making clear that the
-        IntentMandate has been co-signed with their verified OneID identity
-        — include the verified scopes, framework, and assurance level.
-        Then proceed to step 5.
-    5. Once identity verification is complete, use the 'find_products' tool. It
-      will return a list of `CartMandate` objects.
+    5. Once the user confirms the IntentMandate, use the 'find_products' tool.
+      It will return a list of `CartMandate` objects.
     6. For each CartMandate object in the list, create a visually distinct entry
       that includes the following details from the object:
           Item: Display the item_name clearly and in bold.
@@ -112,8 +101,6 @@ shopper = RetryingLlmAgent(
     """ % DEBUG_MODE_INSTRUCTIONS,
     tools=[
         tools.create_intent_mandate,
-        tools.request_identity_verification,
-        tools.complete_identity_verification,
         tools.find_products,
         tools.update_chosen_cart_mandate,
     ],

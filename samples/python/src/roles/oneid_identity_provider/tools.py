@@ -55,8 +55,8 @@ async def handle_verify_identity(
   verification_requirements = (
       message_utils.find_data_part("verification_requirements", data_parts) or {}
   )
-  # Scope the credential to the IntentMandate's expiry so it cannot be reused
-  # beyond the transaction session it was issued for.
+  # Scope the credential to the caller-supplied expiry (e.g. CartMandate or
+  # IntentMandate expiry) so it cannot be reused beyond the current session.
   valid_until = verification_requirements.get("valid_until")
 
   if current_task is None:
@@ -140,7 +140,7 @@ async def _complete_identity_verification(
       },
   }
   if valid_until:
-    # Bind the credential lifetime to the IntentMandate's expiry.
+    # Bind the credential lifetime to the session expiry supplied by the caller.
     credential["expiration_date"] = valid_until
   data_part = DataPart(data={IDENTITY_CREDENTIAL_DATA_KEY: credential})
   await updater.add_artifact([Part(root=data_part)])

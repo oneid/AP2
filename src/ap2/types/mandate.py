@@ -76,20 +76,22 @@ class IntentMandate(BaseModel):
   )
 
   # AP2 EXTENSION (OneID demo): The AP2 spec describes the IntentMandate as
-  # "cryptographically signed by the user" for human-not-present flows
-  # (Section 4.1.2) but defines no field for a user-side identity credential
-  # on either flow variant. We attach the OneID credential here at
-  # intent-confirmation time — co-signing regardless of HITL/HOOTL — because
-  # the agent cannot reliably distinguish the two flows at that moment, and
-  # binding identity to the earliest user-authorised artefact is the stronger
-  # security posture in either case.
+  # "cryptographically signed by the user" for human-not-present flows and
+  # defines no field for a user-side identity credential (Section 4.1.2).
+  # In HOOTL flows this field carries the OneID JWT VC that co-signs the
+  # IntentMandate at the point the user delegates authority to the agent —
+  # binding their verified identity to the mandate that authorises autonomous
+  # action on their behalf.
+  # NOT used in HITL flows: in human-present flows the CartMandate is the
+  # authorisation artefact and the credential is attached there instead.
   # See: https://ap2-protocol.org/specification/#412-the-intent-mandate
   identity_credential: Optional[str] = Field(
       None,
       description=(
-          "AP2 EXTENSION: A base64url-encoded JWT Verifiable Credential issued"
-          " by OneID, binding the verified identity of the user to this"
-          " IntentMandate at the point of user confirmation."
+          "AP2 EXTENSION (HOOTL only): A base64url-encoded JWT Verifiable"
+          " Credential issued by OneID, binding the verified identity of the"
+          " user to this IntentMandate at the point they delegate authority"
+          " to the agent for autonomous execution."
       ),
   )
 

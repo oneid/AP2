@@ -30,6 +30,7 @@ from google.adk.tools.tool_context import ToolContext
 
 from .remote_agents import credentials_provider_client
 from .remote_agents import merchant_agent_client
+from .remote_agents import oneid_identity_provider_client
 from ap2.types.contact_picker import ContactAddress
 from ap2.types.mandate import CART_MANDATE_DATA_KEY
 from ap2.types.mandate import CartMandate
@@ -82,6 +83,132 @@ async def update_cart(
   tool_context.state["shipping_address"] = shipping_address
 
   return updated_cart_mandate
+
+
+async def request_identity_verification(
+    tool_context: ToolContext,
+    debug_mode: bool = False,
+) -> str:
+  """Requests identity verification from the OneID Identity Provider.
+
+  Sends an A2A request to OneID and returns the challenge text to present
+  to the user. Must be called after update_cart so the credential can be
+  scoped to the CartMandate's expiry window.
+
+  Stores the OneID task ID in state for use by complete_identity_verification.
+
+  AP2 EXTENSION (OneID demo): Identity verification at cart co-signing time
+  is outside the AP2 spec. The spec states the Cart Mandate should contain
+  "verifiable identities for the payer and payee" and be "cryptographically
+  signed by the user, binding their identity and authorization to a specific
+  transaction", but defines no field for user-side identity or when the
+  credential is obtained.
+  See: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
+
+  Args:
+    tool_context: The ADK supplied tool context.
+    debug_mode: Whether the agent is in debug mode.
+
+  Returns:
+    The challenge display text to show to the user.
+  """
+  cart_mandate: CartMandate = tool_context.state["cart_mandate"]
+  message = (
+      A2aMessageBuilder()
+      .set_context_id(tool_context.state["shopping_context_id"])
+      .add_text("verify_identity")
+      .add_data("verification_requirements", {
+          "age_over_18": True,
+          # Scope the credential to the CartMandate's expiry so it cannot be
+          # reused beyond the transaction it was issued for.
+          "valid_until": cart_mandate.contents.cart_expiry,
+      })
+      .add_data("debug_mode", debug_mode)
+      .build()
+  )
+  task = await oneid_identity_provider_client.send_a2a_message(message)
+  tool_context.state["oneid_task_id"] = task.id
+
+  if task.status and task.status.message:
+    for part in (task.status.message.parts or []):
+      data = getattr(part.root, "data", None)
+      if data and "challenge" in data:
+        return data["challenge"].get("display_text", "")
+
+  return (
+      "OneID requires you to verify your identity. "
+      "Type 'confirm' to simulate completing verification."
+  )
+
+
+async def complete_identity_verification(
+    confirmation: str,
+    tool_context: ToolContext,
+    debug_mode: bool = False,
+) -> str:
+  """Completes identity verification with the user's confirmation.
+
+  Re-sends the verification request to OneID with the user's response using
+  the existing task ID, mirroring the OTP challenge-response pattern. Stores
+  the resulting credential in state for use by cosign_cart_mandate.
+
+  AP2 EXTENSION (OneID demo): Storing the credential here and reusing it at
+  Cart Mandate co-signing time is not described in the AP2 spec. The
+  credential is scoped to the CartMandate's expiry so it cannot be reused
+  beyond this session.
+  See: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
+
+  Args:
+    confirmation: The user's confirmation response.
+    tool_context: The ADK supplied tool context.
+    debug_mode: Whether the agent is in debug mode.
+
+  Returns:
+    Human-readable verification result including the verified claims.
+  """
+  oneid_task_id = tool_context.state.get("oneid_task_id")
+  if not oneid_task_id:
+    raise RuntimeError(
+        "No OneID task ID found. Call request_identity_verification first."
+    )
+
+  cart_mandate: CartMandate = tool_context.state["cart_mandate"]
+  message = (
+      A2aMessageBuilder()
+      .set_context_id(tool_context.state["shopping_context_id"])
+      .set_task_id(oneid_task_id)
+      .add_text("verify_identity")
+      .add_data("verification_requirements", {
+          "age_over_18": True,
+          "valid_until": cart_mandate.contents.cart_expiry,
+      })
+      .add_data("challenge_response", confirmation)
+      .add_data("debug_mode", debug_mode)
+      .build()
+  )
+  task = await oneid_identity_provider_client.send_a2a_message(message)
+
+  identity_credential = None
+  for artifact in (task.artifacts or []):
+    for part in (artifact.parts or []):
+      data = getattr(part.root, "data", None)
+      if data and "oneid.IdentityCredential" in data:
+        identity_credential = data["oneid.IdentityCredential"]
+        break
+
+  if identity_credential:
+    tool_context.state["identity_credential"] = identity_credential
+    subject = identity_credential.get("credential_subject", {})
+    scopes = ", ".join(subject.get("verified_scopes", []))
+    return (
+        f"Identity verification successful. "
+        f"Verified scopes: {scopes}. "
+        f"Framework: {subject.get('framework')}, "
+        f"assurance level: {subject.get('assurance_level')}. "
+        f"Issuer: {identity_credential.get('issuer')}."
+    )
+
+  return "Identity verification failed or returned no credential."
 
 
 def cosign_cart_mandate(tool_context: ToolContext) -> str:
