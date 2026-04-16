@@ -159,9 +159,10 @@ async def _complete_identity_verification(
 ) -> None:
   """Returns the mock JWT Verifiable Credential after successful authentication.
 
-  In production OneID would return a signed JWT VC from https://oneid.uk.
-  For this demo the JWT is structurally realistic but not cryptographically
-  valid — the proof.jwt is a placeholder.
+  DEMO NOTE: The credential below is W3C VC-shaped but not compliant (missing
+  @context, snake_case field names, fake JWT) and not cryptographically secure
+  (the outer JSON is unsigned — claim values could be altered undetected).
+  Fine for a demo; not for production.
 
   TODO(production): Replace the mock credential with real claims from OneID's
   OIDC flow only:
@@ -179,6 +180,13 @@ async def _complete_identity_verification(
     3. Validate tokens as required (issuer, audience, signature, expiry).
 
     4. Drop or adjust demo-only fields that are not in real responses.
+
+    To make the result cryptographically verifiable by a downstream merchant
+    or payment processor, wrap the verified claims in a proper `vc+jwt` — a
+    JWT signed with OneID's ES256 private key, with `typ: vc+jwt` in the
+    header and the credential subject in the `vc` claim. Verifiers then fetch
+    OneID's public key from `https://oneid.uk/.well-known/jwks.json` and
+    verify the signature without trusting the shopping agent's word.
 
   TODO(demo): The W3C `VerifiableCredential`-style object, `proof.jwt`, and any
   jwt_vc_json / OID4VCI semantics are mocked here for the sample. OneID is not
