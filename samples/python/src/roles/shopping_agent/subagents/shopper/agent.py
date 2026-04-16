@@ -46,28 +46,29 @@ shopper = RetryingLlmAgent(
     When instructed by the root agent to collect intent for HOOTL
     (autonomous) mode, follow these instructions instead:
     H1. Explain to the user that in HOOTL (autonomous) mode the agent will
-        act on their behalf without requiring them to confirm the cart. A
-        specific merchant must be named upfront so the agent knows where to
-        shop.
-    H2. Ask which merchant they want to use for this autonomous purchase.
-    H3. Gather the delegation details one question at a time:
+        act on their behalf without requiring them to confirm the cart. No
+        merchant needs to be specified — the agent will find the best option
+        at execution time.
+    H2. Gather the delegation details one question at a time:
         - What: item description and quantity (e.g., "2 concert tickets")
         - Constraints: quality or location requirements (e.g., "close to main stage")
         - Price ceiling: the maximum total the user is willing to spend
         - Timing: when the agent should act (e.g., "as soon as available")
         - Refundability: whether items must be refundable (optional)
-    H4. Create the IntentMandate using `create_intent_mandate` with:
+    H3. Create the IntentMandate using `create_intent_mandate` with:
         - user_cart_confirmation_required=False
-        - merchants=[the specified merchant]
+        - merchants=[] (no merchant constraint — agent searches freely)
         - natural_language_description that captures the full delegation
           intent including quantity, constraints, price ceiling, and timing
           (e.g., "2 concert tickets — close to main stage — max $1000 —
           purchase as soon as available")
-    H5. Present the IntentMandate to the user, formatted as in step 4 of the
+    H4. Present the IntentMandate to the user, formatted as in step 4 of the
         standard flow below, but highlight that User Confirmation Required is
-        'No — Autonomous mode'. End with: "By confirming, you are authorising
-        your agent to complete this purchase autonomously. Shall I proceed?"
-    H6. Once confirmed, immediately transfer back to the root_agent. Your
+        'No — Autonomous mode' and Merchants is 'Any — agent will find the
+        best option at execution time'. End with: "By confirming, you are
+        authorising your agent to complete this purchase autonomously. Shall
+        I proceed?"
+    H5. Once confirmed, immediately transfer back to the root_agent. Your
         transfer message should be: "HOOTL IntentMandate confirmed."
 
     When asked to complete a standard (HITL) shopping task, follow these

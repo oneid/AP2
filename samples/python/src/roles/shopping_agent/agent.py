@@ -191,7 +191,7 @@ root_agent = RetryingLlmAgent(
 
             Section 1 — 'Delegation Summary':
               - Intent: natural language description from the IntentMandate
-              - Merchant: from the IntentMandate
+              - Merchants: Any — agent will find the best option at execution time
               - Shipping: the collected address
               - Payment: the collected payment method alias
               - Mode: Autonomous (no cart confirmation required)
@@ -210,8 +210,8 @@ root_agent = RetryingLlmAgent(
          9. Call `cosign_intent_mandate`. Show the result.
          10. Display a final summary with two blocks:
              Block 1 — 'Intent Mandate':
-               - Item description
-               - Merchant
+               - Intent: natural language description
+               - Merchants: Any — agent will find the best option
                - Shipping address
                - Payment method
                - Mode: Autonomous (user_cart_confirmation_required=False)
@@ -221,11 +221,24 @@ root_agent = RetryingLlmAgent(
                - Framework (UK_DIATF)
                - Assurance level
                - Note: IntentMandate co-signed with verified OneID identity
-             Then close with: "Your Intent Mandate is signed and your
-             identity verified. In a production system, your agent would now
-             contact [merchant], find the best match for '[intent
-             description]', and complete the purchase — all without requiring
-             you to be present."
+             Then close with the following, substituting the placeholders
+             from the actual IntentMandate:
+
+             "Your Intent Mandate is signed and your identity verified. In a
+             production system your agent is now authorised to search any
+             merchant for '[intent description]', reject anything above
+             [price ceiling], apply your constraints, and pay using
+             [payment method] — the moment [timing condition] is met, without
+             you needing to be present.
+
+             Note: per the AP2 spec (Section 5.2), any actor in the
+             transaction — the merchant or payment provider — may still raise
+             a challenge that brings you back into the loop, for example for
+             fraud prevention or regulatory reasons. Your verified OneID
+             identity is shared with those actors precisely to reduce the
+             likelihood of that: a bank-verified identity gives merchants and
+             payment providers the confidence to approve the transaction
+             frictionlessly, without interrupting you."
 
          Scenario 4:
          The users ask you do to anything else.
