@@ -43,6 +43,10 @@ merchant_agent_client = PaymentRemoteA2aClient(
 )
 
 
+# AP2 EXTENSION (OneID demo): The AP2 spec does not define an Identity
+# Credential Provider role. This client connects to our demo OneID agent,
+# which is not part of the standard AP2 agent registry.
+# See: https://ap2-protocol.org/specification/#roadmap
 oneid_identity_provider_client = PaymentRemoteA2aClient(
     name="oneid_identity_provider",
     base_url="http://localhost:8004/a2a/oneid_identity_provider",

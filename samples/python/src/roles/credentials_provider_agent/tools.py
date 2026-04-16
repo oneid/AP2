@@ -88,8 +88,14 @@ async def handle_search_payment_methods(
         "user_email is required for search_payment_methods"
     )
   if not method_data:
-    # HOOTL flow: no merchant CartMandate, so no method_data filter.
-    # Return all of the user's payment methods unfiltered.
+    # AP2 EXTENSION (HOOTL flow): The AP2 spec does not define how a
+    # Credentials Provider should respond when no CartMandate is present
+    # (i.e. when the user is pre-authorising a payment method at delegation
+    # time rather than at checkout). We return all of the user's payment
+    # methods unfiltered so the shopping agent can present them for selection.
+    # In a production system a separate "list payment methods" endpoint would
+    # be more appropriate than overloading the merchant-filtered search.
+    # See: https://ap2-protocol.org/specification/#52-human-not-present-transaction
     payment_methods = account_manager.get_account_payment_methods(user_email)
     if os.environ.get("PAYMENT_METHOD") == "x402":
       payment_methods = [m for m in payment_methods if m.get("brand") == "x402"]

@@ -1,12 +1,24 @@
 """Tools for the OneID Identity Provider Agent.
 
+AP2 EXTENSION (OneID demo): The AP2 spec does not define an "Identity
+Credential Provider" role or specify how identity verification is initiated,
+completed, or communicated between agents via A2A. This entire module is a
+demo extension illustrating how such a role *could* be integrated within the
+AP2 agent-to-agent trust model.
+
+The verified credential returned here (oneid.IdentityCredential) is a
+non-standard data key. In a future AP2 revision, a canonical mechanism for
+conveying identity assertions between agents would make this key unnecessary.
+See the AP2 roadmap: https://ap2-protocol.org/specification/#roadmap
+
 OneID verifies user identity and returns a JWT Verifiable Credential
 containing the verified claims (scopes) requested by the Relying Party.
 The verification method (e.g. UK Open Banking, document scan) is an
 implementation detail not exposed to the RP — only the verified scopes
 and assurance level are returned.
 
-The verification flow mirrors the OTP challenge pattern:
+The verification flow mirrors the OTP challenge pattern used by the
+merchant payment processor:
   1. First call (current_task is None):  issue an identity challenge.
   2. Second call (same task_id, challenge_response present): validate the
      response and return a mock JWT VC containing verified_scopes,
@@ -26,9 +38,16 @@ from a2a.types import TextPart
 from common import message_utils
 
 
+# AP2 EXTENSION: non-standard data key for the identity credential returned
+# by OneID. AP2 v0.1 defines no canonical key for user-side identity
+# assertions travelling between agents.
+# See: https://ap2-protocol.org/specification/#roadmap
 IDENTITY_CREDENTIAL_DATA_KEY = "oneid.IdentityCredential"
 
 # A structurally realistic but cryptographically invalid mock JWT for demo use.
+# TODO(production): remove _MOCK_JWT entirely. The real JWT is issued by the
+# OneID token endpoint after the user completes bank authentication and is
+# returned as a signed ES256 vc+jwt. See _complete_identity_verification below.
 _MOCK_JWT = (
     "eyJhbGciOiJFUzI1NiIsInR5cCI6InZjK2p3dCJ9"
     ".eyJzdWIiOiJ1c2VyIiwiaXNzIjoiaHR0cHM6Ly9vbmVpZC51ayIsImlhdCI6MTc0NTA3"
@@ -68,7 +87,9 @@ async def handle_verify_identity(
         message_utils.find_data_part("challenge_response", data_parts) or ""
     )
     if challenge_response:
-      await _complete_identity_verification(updater, valid_until=valid_until)
+      await _complete_identity_verification(
+          updater, auth_code=challenge_response, valid_until=valid_until
+      )
     else:
       # Re-issue the challenge if no response was provided.
       await _raise_identity_challenge(updater)
@@ -82,6 +103,33 @@ async def _raise_identity_challenge(updater: TaskUpdater) -> None:
   scan service) to authenticate. Here we mock this as a chat-based
   confirmation, matching the same pattern the demo uses for the OTP
   challenge.
+
+  TODO(production): Replace this stub with a real OneID OIDC journey:
+
+    1. Build the authorization URL for OneID's controller (from OID discovery
+       `authorization_endpoint`, typically `…/v2/authorize`) with `client_id`,
+       `redirect_uri` (registered for the RP), `response_type=code`,
+       `scope` (e.g. `openid` + claim scopes such as `age_over_18`), `state`,
+       and PKCE (`code_challenge`, `code_challenge_method=S256`) per integration.
+
+    2. Send the user to that URL; they complete verification inside OneID (e.g.
+       bank / IDV). Do not simulate that step in chat.
+
+    3. After success, the browser returns to `redirect_uri` with `code` and
+       `state`. Your backend (not the chat) exchanges the code at `POST …/token`
+       with the `code_verifier` and client authentication.
+
+    4. Pass through challenge_data whatever the UI needs to open the journey
+       (full authorize URL and `state` for correlation). Remove the
+       “(Demo: type 'confirm'…)” prompt when this is live.
+
+    The A2A `requires_input` call remains the same — the calling agent receives
+    the redirect URL in the DataPart and surfaces it to the user's browser; only
+    how that URL is produced (real authorize URL vs demo prompt) changes.
+
+  TODO(demo): We do not assume OneID exposes OpenID4VCI, `jwt_vc_json`, or a
+  credential endpoint. Any VC-shaped artifact for downstream agents is created
+  or wrapped inside this OneID agent demo, not fetched from OneID.
 
   Args:
     updater: The task updater.
@@ -106,6 +154,7 @@ async def _raise_identity_challenge(updater: TaskUpdater) -> None:
 
 async def _complete_identity_verification(
     updater: TaskUpdater,
+    auth_code: str = "",
     valid_until: str | None = None,
 ) -> None:
   """Returns the mock JWT Verifiable Credential after successful authentication.
@@ -113,6 +162,29 @@ async def _complete_identity_verification(
   In production OneID would return a signed JWT VC from https://oneid.uk.
   For this demo the JWT is structurally realistic but not cryptographically
   valid — the proof.jwt is a placeholder.
+
+  TODO(production): Replace the mock credential with real claims from OneID's
+  OIDC flow only:
+
+    1. `auth_code` contains the authorization code that arrived at your
+       `redirect_uri` callback (delivered here as the A2A `challenge_response`).
+       Exchange it at `POST …/token` with `grant_type=authorization_code`,
+       `code=auth_code`, `redirect_uri`, `code_verifier`, and client
+       authentication.
+
+    2. Read verified attributes from `id_token` (JWT) and/or `GET …/userinfo`
+       with `Authorization: Bearer <access_token>`. Map those claims into the
+       structure AP2 expects.
+
+    3. Validate tokens as required (issuer, audience, signature, expiry).
+
+    4. Drop or adjust demo-only fields that are not in real responses.
+
+  TODO(demo): The W3C `VerifiableCredential`-style object, `proof.jwt`, and any
+  jwt_vc_json / OID4VCI semantics are mocked here for the sample. OneID is not
+  assumed to issue that format; remove `_MOCK_JWT` only when you either stop
+  pretending to emit a VC or replace it with a clearly labeled adapter built on
+  OIDC claims from step 1-2.
 
   Args:
     updater: The task updater.
