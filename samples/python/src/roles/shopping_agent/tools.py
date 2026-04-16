@@ -28,6 +28,7 @@ from google.adk.tools.tool_context import ToolContext
 
 from .remote_agents import credentials_provider_client
 from .remote_agents import merchant_agent_client
+from .remote_agents import oneid_agent_client
 from ap2.types.contact_picker import ContactAddress
 from ap2.types.mandate import CART_MANDATE_DATA_KEY
 from ap2.types.mandate import CartMandate
@@ -219,24 +220,20 @@ def create_payment_mandate(
   return payment_mandate
 
 
-def sign_mandates_on_user_device(tool_context: ToolContext) -> str:
-  """Simulates signing the transaction details on a user's secure device.
+async def sign_mandates_on_user_device(tool_context: ToolContext) -> str:
+  """Signs the transaction details via the OneID identity agent.
 
-  This function represents the step where the final transaction details,
-  including hashes of the cart and payment mandates, would be sent to a
-  secure hardware element on the user's device (e.g., Secure Enclave) to be
-  cryptographically signed with the user's private key.
-
-  Note: This is a placeholder implementation. It does not perform any actual
-  cryptographic operations. It simulates the creation of a signature by
-  concatenating the mandate hashes.
+  Calls the OneID agent with hashes of the CartMandate and PaymentMandate.
+  The agent verifies the user's identity and returns a simulated SD-JWT-VC
+  that binds the verified identity to those specific transaction hashes.
+  The resulting credential is stored as PaymentMandate.user_authorization.
 
   Args:
       tool_context: The context object used for state management. It is expected
         to contain the `payment_mandate` and `cart_mandate`.
 
   Returns:
-      A string representing the simulated user authorization signature (JWT).
+      A string representing the SD-JWT-VC user authorization credential.
   """
   payment_mandate: PaymentMandate = tool_context.state["payment_mandate"]
   cart_mandate: CartMandate = tool_context.state["cart_mandate"]
@@ -244,12 +241,25 @@ def sign_mandates_on_user_device(tool_context: ToolContext) -> str:
   payment_mandate_hash = _generate_payment_mandate_hash(
       payment_mandate.payment_mandate_contents
   )
-  # A JWT containing the user's digital signature to authorize the transaction.
-  # The payload uses hashes to bind the signature to the specific cart and
-  # payment details, and includes a nonce to prevent replay attacks.
-  payment_mandate.user_authorization = (
-      cart_mandate_hash + "_" + payment_mandate_hash
+
+  user_email = payment_mandate.payment_mandate_contents.payment_response.payer_email
+
+  message = (
+      A2aMessageBuilder()
+      .set_context_id(tool_context.state["shopping_context_id"])
+      .add_text("verify_and_sign")
+      .add_data("oneid.cart_mandate_hash", cart_mandate_hash)
+      .add_data("oneid.payment_mandate_hash", payment_mandate_hash)
+      .add_data("user_email", user_email)
+      .add_data("shopping_agent_id", "trusted_shopping_agent")
+      .build()
   )
+  task = await oneid_agent_client.send_a2a_message(message)
+
+  oneid_data = artifact_utils.get_first_data_part(task.artifacts)
+  user_authorization = oneid_data.get("oneid.user_authorization")
+
+  payment_mandate.user_authorization = user_authorization
   tool_context.state["signed_payment_mandate"] = payment_mandate
   return payment_mandate.user_authorization
 

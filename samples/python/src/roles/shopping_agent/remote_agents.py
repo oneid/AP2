@@ -41,3 +41,12 @@ merchant_agent_client = PaymentRemoteA2aClient(
         EXTENSION_URI,
     },
 )
+
+
+oneid_agent_client = PaymentRemoteA2aClient(
+    name="oneid_agent",
+    base_url="http://localhost:8004/a2a/oneid_agent",
+    required_extensions={
+        EXTENSION_URI,
+    },
+)

@@ -1,0 +1,25 @@
+{
+  "name": "oneid_agent",
+  "description": "An identity agent that verifies user identity and issues a signed authorization credential binding the user to a specific transaction.",
+  "url": "http://localhost:8004/a2a/oneid_agent",
+  "version": "1.0.0",
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["application/json"],
+  "capabilities": {
+    "extensions": [
+      {
+        "uri": "https://github.com/google-agentic-commerce/ap2/v1",
+        "description": "Supports the Agent Payments Protocol.",
+        "required": true
+      }
+    ]
+  },
+  "skills": [
+    {
+      "id": "verify_and_sign",
+      "name": "Verify and Sign",
+      "description": "Verifies user identity and returns a signed SD-JWT-VC binding the user to the provided transaction hashes.",
+      "tags": ["identity", "sign", "verify"]
+    }
+  ]
+}

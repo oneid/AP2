@@ -45,6 +45,10 @@ echo "✓ Credentials Provider Agent started (PID: $CREDENTIALS_PID) on http://l
 PROCESSOR_PID=$!
 echo "✓ Merchant Payment Processor Agent started (PID: $PROCESSOR_PID) on http://localhost:8003"
 
+./bin/oneid_agent &
+ONEID_PID=$!
+echo "✓ OneID Identity Agent started (PID: $ONEID_PID) on http://localhost:8004"
+
 echo ""
 echo "=========================================="
 echo "All agents are running!"
@@ -54,10 +58,11 @@ echo "Agent endpoints:"
 echo "  - Merchant:              http://localhost:8001/a2a/merchant_agent"
 echo "  - Credentials Provider:  http://localhost:8002/a2a/credentials_provider"
 echo "  - Payment Processor:     http://localhost:8003/a2a/merchant_payment_processor_agent"
+echo "  - OneID Identity:        http://localhost:8004/a2a/oneid_agent"
 echo ""
 echo "Press Ctrl+C to stop all agents"
 echo ""
 
-trap 'echo ""; echo "Stopping agents..."; kill $MERCHANT_PID $CREDENTIALS_PID $PROCESSOR_PID 2>/dev/null; exit' INT TERM
+trap 'echo ""; echo "Stopping agents..."; kill $MERCHANT_PID $CREDENTIALS_PID $PROCESSOR_PID $ONEID_PID 2>/dev/null; exit' INT TERM
 
 wait

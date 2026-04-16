@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-.PHONY: all build clean test run-merchant run-credentials run-processor run-all help fmt lint
+.PHONY: all build clean test run-merchant run-credentials run-processor run-oneid run-all help fmt lint
 
 all: fmt lint build
 
@@ -22,6 +22,7 @@ build:
 	@go build -o bin/merchant_agent ./cmd/merchant_agent
 	@go build -o bin/credentials_provider_agent ./cmd/credentials_provider_agent
 	@go build -o bin/merchant_payment_processor_agent ./cmd/merchant_payment_processor_agent
+	@go build -o bin/oneid_agent ./cmd/oneid_agent
 	@echo "Build complete!"
 
 clean:
@@ -53,6 +54,10 @@ run-processor:
 	@echo "Starting Merchant Payment Processor Agent on port 8003..."
 	@go run ./cmd/merchant_payment_processor_agent
 
+run-oneid:
+	@echo "Starting OneID Identity Agent on port 8004..."
+	@go run ./cmd/oneid_agent
+
 run-all:
 	@echo "Starting all agents..."
 	@bash scenarios/a2a/human-present/cards/run.sh
@@ -73,4 +78,5 @@ help:
 	@echo "  make run-merchant  - Run merchant agent"
 	@echo "  make run-credentials - Run credentials provider agent"
 	@echo "  make run-processor - Run payment processor agent"
+	@echo "  make run-oneid     - Run OneID identity agent"
 	@echo "  make run-all       - Run all agents (background)"
