@@ -88,7 +88,19 @@ async def handle_search_payment_methods(
         "user_email is required for search_payment_methods"
     )
   if not method_data:
-    raise ValueError("method_data is required for search_payment_methods")
+    # HOOTL flow: no merchant CartMandate, so no method_data filter.
+    # Return all of the user's payment methods unfiltered.
+    payment_methods = account_manager.get_account_payment_methods(user_email)
+    if os.environ.get("PAYMENT_METHOD") == "x402":
+      payment_methods = [m for m in payment_methods if m.get("brand") == "x402"]
+    else:
+      payment_methods = [m for m in payment_methods if m.get("brand") != "x402"]
+    aliases = {
+        "payment_method_aliases": _get_payment_method_aliases(payment_methods)
+    }
+    await updater.add_artifact([Part(root=DataPart(data=aliases))])
+    await updater.complete()
+    return
 
   merchant_method_data_list = [
       PaymentMethodData.model_validate(data) for data in method_data

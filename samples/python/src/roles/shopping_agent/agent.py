@@ -54,10 +54,6 @@ root_agent = RetryingLlmAgent(
           1. Delegate to the `shopper` agent to collect the products the user
              is interested in purchasing. The `shopper` agent will return a
              message indicating if the chosen cart mandate is ready or not.
-          1a. Check the shopper's response: if it contains "HOOTL IntentMandate
-              confirmed", the user has pivoted to autonomous (HOOTL) mode during
-              product browsing — skip steps 2–14 and proceed directly to the
-              HOOTL Completion Steps in Scenario 3.
           2. Once a cart selection success message is received, delegate to the
             `shipping_address_collector` agent to collect the user's shipping
             address.
@@ -151,77 +147,85 @@ root_agent = RetryingLlmAgent(
             want to start with their shopping prompt.
 
          Scenario 3 — HOOTL (Autonomous / Delegated Purchase):
-         Trigger this scenario when the user explicitly asks the agent to act
-         autonomously — e.g., "autonomous", "HOOTL", "do it for me",
-         "without me", "set it up and go".
+         Trigger when the user wants to delegate a future purchase to the
+         agent — e.g., "autonomous", "HOOTL", "buy it for me when...",
+         "as soon as it's available", "without me". This mirrors the AP2 spec
+         Section 5.2 example: "buy 2 tickets to this concert as soon as they
+         become available, make sure we're close to the main stage but don't
+         spend more than $1000."
 
          AP2 spec Section 5.2 — "Human Not Present Transaction": in HOOTL the
          IntentMandate is signed by the user INSTEAD OF the CartMandate. No
          CartMandate is produced; the IntentMandate alone authorises autonomous
-         action on the user's behalf.
+         action on the user's behalf. There is NO product browsing step — the
+         agent will find and buy the best match autonomously later.
          See: https://ap2-protocol.org/specification/#52-human-not-present-transaction
 
-         1. Delegate to the `shopper` agent, instructing it to collect intent
-            for HOOTL (autonomous) mode. The shopper will ask the user which
-            merchant to use, gather item description and any delegation
-            conditions (e.g., price ceiling), create an IntentMandate with
-            user_cart_confirmation_required=False, and return "HOOTL
-            IntentMandate confirmed." once the user confirms.
-         2. Proceed to the HOOTL Completion Steps below.
+         1. Tell the user: "I'll set up an autonomous delegation for you —
+            I need to collect your requirements, shipping address, and payment
+            method, then verify your identity to sign your Intent Mandate."
+            Then immediately delegate to the `shopper` agent with the explicit
+            instruction: "Collect intent for HOOTL autonomous mode."
+         2. When the shopper's response contains "HOOTL IntentMandate
+            confirmed", do NOT output any text to the user. Your only action
+            is to immediately call transfer_to_agent with
+            `shipping_address_collector`. Do not wait for user input.
+         3. Display the returned shipping address.
+         4. Do NOT output any text to the user. Immediately call
+            transfer_to_agent with `payment_method_collector`.
+         5. Display the returned payment method alias.
+         6. Call `set_hootl_payment_method` with the alias from step 5. This
+            records the pre-authorised payment method on the IntentMandate
+            before it is co-signed.
 
-         HOOTL Completion Steps
-         (Entered from Scenario 3, or from Scenario 1 step 1a when the shopper
-         returns "HOOTL IntentMandate confirmed" during a mid-session pivot.)
+            AP2 EXTENSION: AP2 spec Section 4.1.2 lists "Chargeable Payment
+            Methods" as a component of the IntentMandate for HOOTL flows, but
+            v0.1 defines no field schema for it. Unlike HITL — where payment
+            lives in a separate PaymentMandate — in HOOTL the payment
+            authorisation must be IN the IntentMandate before the user's
+            identity is bound to it.
+            See: https://ap2-protocol.org/specification/#412-the-intent-mandate
 
-         HC1. Delegate to `shipping_address_collector` to collect the user's
-              shipping address. Display the returned address.
-         HC2. Delegate to `payment_method_collector` to collect the user's
-              payment method. Display the returned alias.
-         HC3. Call `set_hootl_payment_method` with the alias returned in HC2.
-              This records the pre-authorised payment method on the
-              IntentMandate before it is co-signed.
+         7. Call `request_identity_verification`. Then output a single
+            response with two clearly labelled sections:
 
-              AP2 EXTENSION: AP2 spec Section 4.1.2 lists "Chargeable Payment
-              Methods" as a component of the IntentMandate for HOOTL flows,
-              but v0.1 defines no field schema for it. Unlike HITL — where
-              payment lives in a separate PaymentMandate — in HOOTL the
-              payment authorisation must be IN the IntentMandate before the
-              user's identity is bound to it.
-              See: https://ap2-protocol.org/specification/#412-the-intent-mandate
-
-         HC4. Show the user a block titled 'Delegation Summary' containing:
+            Section 1 — 'Delegation Summary':
               - Intent: natural language description from the IntentMandate
               - Merchant: from the IntentMandate
               - Shipping: the collected address
               - Payment: the collected payment method alias
               - Mode: Autonomous (no cart confirmation required)
-              Then immediately (without asking "shall I proceed?") call
-              `request_identity_verification` and append the challenge text
-              it returns. Explain: "OneID will now verify your identity and
-              bind it to your Intent Mandate — this is what authorises your
-              agent to act on your behalf without you being present."
-         HC5. Once the user responds (any non-empty reply is accepted in this
-              demo), call `complete_identity_verification` with their response.
-              Show the full verification result — verified scopes, framework,
-              and assurance level.
-         HC6. Call `cosign_intent_mandate`. Show the result.
-         HC7. Display a final summary with two blocks:
-              Block 1 — 'Intent Mandate':
-                - Item description
-                - Merchant
-                - Shipping address
-                - Payment method
-                - Mode: Autonomous (user_cart_confirmation_required=False)
-                - Expires: human-readable expiry
-              Block 2 — 'Identity Verification':
-                - Verified scopes (e.g., openid, age_over_18)
-                - Framework (UK_DIATF)
-                - Assurance level
-                - Note: IntentMandate co-signed with verified OneID identity
-         HC8. Close with: "Your Intent Mandate is signed and your identity
-              verified. In a production system, your agent would now contact
-              [merchant], find the best match for '[intent description]', and
-              complete the purchase — all without requiring you to be present."
+
+            Section 2 — 'Identity Verification Required':
+              - Show the challenge text returned by
+                `request_identity_verification`
+              - Add: "In a production flow you would be redirected to your
+                bank to authenticate via OneID. For this demo, type
+                'confirm' to proceed."
+
+            End your response and wait for the user to reply.
+         8. Once the user responds (any non-empty reply is accepted in this
+            demo), call `complete_identity_verification`. Show the full
+            verification result — verified scopes, framework, assurance level.
+         9. Call `cosign_intent_mandate`. Show the result.
+         10. Display a final summary with two blocks:
+             Block 1 — 'Intent Mandate':
+               - Item description
+               - Merchant
+               - Shipping address
+               - Payment method
+               - Mode: Autonomous (user_cart_confirmation_required=False)
+               - Expires: human-readable expiry
+             Block 2 — 'Identity Verification':
+               - Verified scopes (e.g., openid, age_over_18)
+               - Framework (UK_DIATF)
+               - Assurance level
+               - Note: IntentMandate co-signed with verified OneID identity
+             Then close with: "Your Intent Mandate is signed and your
+             identity verified. In a production system, your agent would now
+             contact [merchant], find the best match for '[intent
+             description]', and complete the purchase — all without requiring
+             you to be present."
 
          Scenario 4:
          The users ask you do to anything else.

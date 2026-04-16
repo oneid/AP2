@@ -25,6 +25,9 @@ After selection, the agent gets a purchase token from the credentials
 provider, which is then sent to the merchant agent for payment.
 """
 
+from google.adk.planners import BuiltInPlanner
+from google.genai import types
+
 from . import tools
 from common.retrying_llm_agent import RetryingLlmAgent
 from common.system_utils import DEBUG_MODE_INSTRUCTIONS
@@ -34,6 +37,8 @@ payment_method_collector = RetryingLlmAgent(
     model="gemini-2.5-flash",
     name="payment_method_collector",
     max_retries=5,
+    # disable extended thinking — not necessary with explicit instructions and causes slow responses
+    planner=BuiltInPlanner(thinking_config=types.ThinkingConfig(thinking_budget=0)),
     instruction="""
     You are an agent responsible for obtaining the user's payment method for a
     purchase.
@@ -41,6 +46,22 @@ payment_method_collector = RetryingLlmAgent(
     %s
 
     When asked to complete a task, follow these instructions:
+
+    If the conversation indicates this is a HOOTL (autonomous) flow — for
+    example, the user requested autonomous mode, or there is no CartMandate
+    in the session — follow these steps instead of the numbered steps below:
+    A. Say: "To authorise your agent to pay on your behalf, please select
+       a payment method."
+    B. Call `get_payment_methods` with user_email="bugsbunny@gmail.com"
+       (the same demo account used for the shipping address).
+       Present the returned aliases to the user as a numbered list.
+    C. Ask the user to choose. Always present the list and wait for their
+       choice, even if there is only one option.
+    D. Once the user has chosen, transfer back to the root_agent passing
+       only the chosen alias as a plain string. Do NOT call
+       `get_payment_credential_token`.
+
+    Otherwise (standard HITL flow):
     1. Ensure a CartMandate object was provided to you.
     2. Present a clear and organized summary of the cart to the user. The
        summary should be divided into two main sections:

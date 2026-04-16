@@ -18,6 +18,8 @@ Each agent uses individual tools to handle distinct tasks throughout the
 shopping and purchasing process.
 """
 
+import uuid
+
 from google.adk.tools.tool_context import ToolContext
 
 from ap2.types.payment_request import PAYMENT_METHOD_DATA_DATA_KEY
@@ -32,27 +34,38 @@ async def get_payment_methods(
 ) -> list[str]:
   """Gets the user's payment methods from the credentials provider.
 
-  These will match the payment method on the cart being purchased.
+  In HITL flows, the CartMandate's method_data is used to filter results
+  to only methods accepted by the merchant. In HOOTL flows (no cart),
+  all of the user's payment methods are returned unfiltered.
 
   Args:
     user_email: Identifies the user's account
     tool_context: The ADK supplied tool context.
 
   Returns:
-    A dictionary of the user's applicable payment methods.
+    A list of the user's applicable payment method aliases.
   """
-  cart_mandate = tool_context.state["cart_mandate"]
+  cart_mandate = tool_context.state.get("cart_mandate")
+
+  # Reuse context_id set by find_products (HITL) or get_shipping_address
+  # (HOOTL). If neither has run yet, generate one now.
+  context_id = tool_context.state.get("shopping_context_id")
+  if not context_id:
+    context_id = str(uuid.uuid4())
+    tool_context.state["shopping_context_id"] = context_id
+
   message_builder = (
       A2aMessageBuilder()
-      .set_context_id(tool_context.state["shopping_context_id"])
+      .set_context_id(context_id)
       .add_text("Get a filtered list of the user's payment methods.")
       .add_data("user_email", user_email)
   )
-  for method_data in cart_mandate.contents.payment_request.method_data:
-    message_builder.add_data(
-        PAYMENT_METHOD_DATA_DATA_KEY,
-        method_data.model_dump(),
-    )
+  if cart_mandate:
+    for method_data in cart_mandate.contents.payment_request.method_data:
+      message_builder.add_data(
+          PAYMENT_METHOD_DATA_DATA_KEY,
+          method_data.model_dump(),
+      )
   task = await credentials_provider_client.send_a2a_message(
       message_builder.build()
   )
