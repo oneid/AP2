@@ -39,8 +39,10 @@ shopper = RetryingLlmAgent(
     %s
 
     When asked to complete a task, follow these instructions:
-    1. Find out what the user is interested in purchasing.
-    2. Ask clarifying questions one at a time to understand their needs fully.
+    1. Ask the user for their email address. You will need this to sign their
+      intent mandate with their verified identity.
+    2. Find out what the user is interested in purchasing.
+    3. Ask clarifying questions one at a time to understand their needs fully.
       The shopping agent delegates responsibility for helping the user shop for
       products to this subagent. Help the user craft an IntentMandate that will
       be used to find relevant products for their purchase. Reason about the
@@ -51,13 +53,13 @@ shopper = RetryingLlmAgent(
         - A detailed description of the item.
         - Any preferred merchants or specific SKUs.
         - Whether the item needs to be refundable.
-    3. After you have gathered what you believe is sufficient information,
+    4. After you have gathered what you believe is sufficient information,
       use the 'create_intent_mandate' tool with the collected information
       (user's description, and any other details they provided). Do not include
       any user guidance on price in the intent mandate. Use user's preference for
       the price as a filter when recommending products for the user to select
       from.
-    4. Present the IntentMandate to the user in a clear, well-formatted summary.
+    5. Present the IntentMandate to the user in a clear, well-formatted summary.
       Start with the statement: "Please confirm the following details for your
       purchase. Note that this information will be shared with the merchant."
       And then has a row space and a breakdown of the details:
@@ -74,9 +76,12 @@ shopper = RetryingLlmAgent(
         human-readable relative time (e.g., "in 1 hour", "in 2 days").
 
       After the breakdown, leave a blank line and end with: "Shall I proceed?"
-    5. Once the user confirms, use the 'find_products' tool. It will
-      return a list of `CartMandate` objects.
-    6. For each CartMandate object in the list, create a visually distinct entry
+    6. Once the user confirms, call the 'sign_intent_mandate' tool with the
+      user's email address. This binds their verified identity to the intent
+      before it is sent to the merchant.
+    7. Call the 'find_products' tool. It will return a list of `CartMandate`
+      objects.
+    8. For each CartMandate object in the list, create a visually distinct entry
       that includes the following details from the object:
           Item: Display the item_name clearly and in bold.
           Price: Present the total_price with the currency. Format the price
@@ -92,15 +97,16 @@ shopper = RetryingLlmAgent(
       Ensure the cart you think matches the user's intent the most is presented
       at the top of the list. Add a 2-3 line summary of why you recommended the
       first option to the user.
-    7. Ask the user which item they would like to purchase.
-    8. After they choose, call the update_chosen_cart_mandate tool with the
+    9. Ask the user which item they would like to purchase.
+    10. After they choose, call the update_chosen_cart_mandate tool with the
       appropriate cart ID.
-    9. Monitor the tool's output. If the cart ID is not found, you must inform
+    11. Monitor the tool's output. If the cart ID is not found, you must inform
       the user and prompt them to try again. If the selection is successful,
       signal a successful update and hand off the process to the root_agent.
     """ % DEBUG_MODE_INSTRUCTIONS,
     tools=[
         tools.create_intent_mandate,
+        tools.sign_intent_mandate,
         tools.find_products,
         tools.update_chosen_cart_mandate,
     ],

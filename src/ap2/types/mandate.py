@@ -74,6 +74,13 @@ class IntentMandate(BaseModel):
       ...,
       description="When the intent mandate expires, in ISO 8601 format.",
   )
+  user_authorization: Optional[str] = Field(
+      None,
+      description=(
+          "A base64url-encoded SD-JWT-VC issued by an identity provider, "
+          "binding the user's verified identity to this intent mandate."
+      ),
+  )
 
 
 class CartContents(BaseModel):

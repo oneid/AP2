@@ -29,6 +29,7 @@ type IntentMandate struct {
 	SKUs                         []string `json:"skus,omitempty"`
 	RequiresRefundability        *bool    `json:"requires_refundability,omitempty"`
 	IntentExpiry                 string   `json:"intent_expiry"`
+	UserAuthorization            *string  `json:"user_authorization,omitempty"`
 }
 
 func NewIntentMandate() *IntentMandate {

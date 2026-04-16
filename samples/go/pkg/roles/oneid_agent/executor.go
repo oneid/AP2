@@ -27,7 +27,8 @@ import (
 const systemPrompt = `You are a OneID identity agent. Your role is to verify user identity
 and issue a signed authorization credential that binds the user to a specific transaction.
 
-When asked to verify and sign a transaction, call the verify_and_sign tool.`
+When asked to verify and sign a transaction, call the verify_and_sign tool.
+When asked to sign an intent mandate, call the sign_intent tool.`
 
 // OneIDAgentExecutor handles incoming A2A requests for the OneID identity agent.
 type OneIDAgentExecutor struct {
@@ -41,6 +42,11 @@ func NewOneIDAgentExecutor(extensions []common.Extension) *OneIDAgentExecutor {
 			Name:        "verify_and_sign",
 			Description: "Verifies user identity and returns a signed SD-JWT-VC binding the user to the provided transaction hashes.",
 			Function:    VerifyAndSign,
+		},
+		{
+			Name:        "sign_intent",
+			Description: "Verifies user identity and signs an IntentMandate.",
+			Function:    SignIntent,
 		},
 	}
 

@@ -20,6 +20,12 @@
       "name": "Verify and Sign",
       "description": "Verifies user identity and returns a signed SD-JWT-VC binding the user to the provided transaction hashes.",
       "tags": ["identity", "sign", "verify"]
+    },
+    {
+      "id": "sign_intent",
+      "name": "Sign Intent",
+      "description": "Verifies user identity and returns a signed SD-JWT-VC binding the user to an IntentMandate hash.",
+      "tags": ["identity", "intent", "sign"]
     }
   ]
 }

@@ -29,9 +29,11 @@ from ap2.types.mandate import CART_MANDATE_DATA_KEY
 from ap2.types.mandate import CartMandate
 from ap2.types.mandate import INTENT_MANDATE_DATA_KEY
 from ap2.types.mandate import IntentMandate
+from common import artifact_utils
 from common.a2a_message_builder import A2aMessageBuilder
 from common.artifact_utils import find_canonical_objects
 from roles.shopping_agent.remote_agents import merchant_agent_client
+from roles.shopping_agent.remote_agents import oneid_agent_client
 
 
 def create_intent_mandate(
@@ -126,6 +128,62 @@ def update_chosen_cart_mandate(cart_id: str, tool_context: ToolContext) -> str:
       tool_context.state["chosen_cart_id"] = cart_id
       return f"CartMandate with ID {cart_id} selected."
   return f"CartMandate with ID {cart_id} not found."
+
+
+async def sign_intent_mandate(user_email: str, tool_context: ToolContext) -> str:
+  """Signs the IntentMandate via the OneID identity agent.
+
+  Calls the OneID agent with a hash of the IntentMandate. The agent verifies
+  the user's identity and returns a simulated SD-JWT-VC that binds the verified
+  identity to that specific intent hash. The resulting credential is stored as
+  IntentMandate.user_authorization.
+
+  Args:
+    user_email: The user's email address, used for identity binding.
+    tool_context: The context object used for state management. It is expected
+      to contain the `intent_mandate`.
+
+  Returns:
+    A string representing the SD-JWT-VC user authorization credential.
+  """
+  intent_mandate: IntentMandate = tool_context.state["intent_mandate"]
+  if not intent_mandate:
+    raise RuntimeError("No IntentMandate found in tool context state.")
+
+  intent_hash = _generate_intent_mandate_hash(intent_mandate)
+  tool_context.state["user_email"] = user_email
+
+  message = (
+      A2aMessageBuilder()
+      .add_text("sign_intent")
+      .add_data("oneid.intent_mandate_hash", intent_hash)
+      .add_data("user_email", user_email)
+      .add_data("shopping_agent_id", "trusted_shopping_agent")
+      .build()
+  )
+  task = await oneid_agent_client.send_a2a_message(message)
+
+  oneid_data = artifact_utils.get_first_data_part(task.artifacts)
+  user_authorization = oneid_data.get("oneid.user_authorization")
+
+  intent_mandate.user_authorization = user_authorization
+  tool_context.state["intent_mandate"] = intent_mandate
+  return user_authorization
+
+
+def _generate_intent_mandate_hash(intent_mandate: IntentMandate) -> str:
+  """Generates a hash of the IntentMandate.
+
+  Note: This is a placeholder implementation. A real implementation must use a
+  secure hashing algorithm (e.g., SHA-256) on the canonical representation.
+
+  Args:
+    intent_mandate: The IntentMandate to hash.
+
+  Returns:
+    A string representing the hash of the intent mandate.
+  """
+  return "fake_intent_mandate_hash_" + intent_mandate.intent_expiry
 
 
 def _parse_cart_mandates(artifacts: list[Artifact]) -> list[CartMandate]:

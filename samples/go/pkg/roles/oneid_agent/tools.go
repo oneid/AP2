@@ -116,3 +116,72 @@ func VerifyAndSign(dataParts []map[string]interface{}, updater *common.TaskUpdat
 	log.Printf("SD-JWT-VC issued successfully for user %v", userEmail)
 	return nil
 }
+
+// SignIntent verifies that the requesting agent is trusted, then issues a
+// simulated SD-JWT-VC binding the user's verified identity to the provided
+// IntentMandate hash.
+func SignIntent(dataParts []map[string]interface{}, updater *common.TaskUpdater) error {
+	// Validate the calling agent.
+	agentID, ok := common.FindDataPart("shopping_agent_id", dataParts)
+	if !ok {
+		updater.Failed("Unauthorized: missing shopping_agent_id")
+		return fmt.Errorf("missing shopping_agent_id")
+	}
+	agentIDStr := fmt.Sprintf("%v", agentID)
+	if !knownShoppingAgents[agentIDStr] {
+		log.Printf("Unknown Shopping Agent: %s", agentIDStr)
+		updater.Failed(fmt.Sprintf("Unauthorized: unknown agent '%s'", agentIDStr))
+		return fmt.Errorf("unknown shopping agent: %s", agentIDStr)
+	}
+
+	// Extract the intent mandate hash.
+	intentHash, ok := common.FindDataPart("oneid.intent_mandate_hash", dataParts)
+	if !ok {
+		updater.Failed("Missing oneid.intent_mandate_hash")
+		return fmt.Errorf("missing oneid.intent_mandate_hash")
+	}
+
+	// Extract the user's email for identity binding.
+	userEmail, ok := common.FindDataPart("user_email", dataParts)
+	if !ok {
+		updater.Failed("Missing user_email")
+		return fmt.Errorf("missing user_email")
+	}
+
+	log.Printf("Issuing SD-JWT-VC for user %v binding intent hash=%v", userEmail, intentHash)
+
+	// Build the simulated SD-JWT-VC.
+	now := time.Now().Unix()
+	vc := sdJWTVC{
+		Type:          "sd-jwt-vc",
+		Issuer:        "https://oneid.uk",
+		VerifiedEmail: fmt.Sprintf("%v", userEmail),
+		TransactionData: []string{
+			fmt.Sprintf("%v", intentHash),
+		},
+		IssuedAt:  now,
+		ExpiresAt: now + 3600,
+	}
+
+	vcJSON, err := json.Marshal(vc)
+	if err != nil {
+		updater.Failed(fmt.Sprintf("Failed to marshal VC: %v", err))
+		return err
+	}
+
+	// Base64url-encode the JSON payload to produce the user_authorization string.
+	userAuthorization := base64.RawURLEncoding.EncodeToString(vcJSON)
+
+	updater.AddArtifact([]common.Part{
+		{
+			Kind: "data",
+			Data: map[string]interface{}{
+				UserAuthorizationDataKey: userAuthorization,
+			},
+		},
+	})
+
+	updater.Complete()
+	log.Printf("SD-JWT-VC issued successfully for user %v (intent)", userEmail)
+	return nil
+}
