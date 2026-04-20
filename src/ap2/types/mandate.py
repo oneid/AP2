@@ -141,6 +141,24 @@ class CartContents(BaseModel):
   )
   merchant_name: str = Field(..., description="The name of the merchant.")
 
+  # AP2 EXTENSION: The spec defines no mechanism for merchants to declare
+  # verification requirements as part of a signed cart offer. This field follows
+  # the precedent of user_cart_confirmation_required — a merchant-declared value
+  # that governs transaction behaviour — and proposes verification_requirements
+  # as a natural, typed extension to CartContents. Because CartContents is the
+  # object the merchant cryptographically signs, it is the appropriate home for
+  # such a declaration: the requirement travels with the signed offer and cannot
+  # be altered in transit. Example value: ["age_over_18"].
+  # See: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
+  verification_requirements: Optional[list[str]] = Field(
+      None,
+      description=(
+          "AP2 EXTENSION: Verification requirements the purchasing party must"
+          " satisfy before this cart can be confirmed. Proposed as a typed"
+          " extension to CartContents in the AP2 spec. Example: ['age_over_18']."
+      ),
+  )
+
 
 class CartMandate(BaseModel):
   """A cart whose contents have been digitally signed by the merchant.

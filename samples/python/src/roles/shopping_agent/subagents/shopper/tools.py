@@ -107,8 +107,6 @@ async def find_products(
   tool_context.state["shopping_context_id"] = task.context_id
   cart_mandates = _parse_cart_mandates(task.artifacts)
   tool_context.state["cart_mandates"] = cart_mandates
-  age_verification_required = _parse_age_verification_required(task.artifacts)
-  tool_context.state["age_verification_required"] = age_verification_required
   return cart_mandates
 
 
@@ -127,7 +125,7 @@ def update_chosen_cart_mandate(cart_id: str, tool_context: ToolContext) -> str:
     if cart.contents.id == cart_id:
       tool_context.state["chosen_cart_id"] = cart_id
       age_note = ""
-      if tool_context.state.get("age_verification_required"):
+      if cart.contents.verification_requirements and "age_over_18" in cart.contents.verification_requirements:
         age_note = " Age verification (18+) is required for items in this cart."
       return f"CartMandate with ID {cart_id} selected.{age_note}"
   return f"CartMandate with ID {cart_id} not found."
@@ -137,22 +135,6 @@ def _parse_cart_mandates(artifacts: list[Artifact]) -> list[CartMandate]:
   """Parses a list of artifacts into a list of CartMandate objects."""
   return find_canonical_objects(artifacts, CART_MANDATE_DATA_KEY, CartMandate)
 
-
-def _parse_age_verification_required(artifacts: list[Artifact]) -> bool:
-  """Returns True if the merchant flagged any cart item as age-restricted.
-
-  AP2 EXTENSION: `age_verification_required` is not a standard AP2 field.
-  It is emitted by the catalog agent as a demo extension to signal that the
-  shopping agent should trigger OneID age verification before co-signing the
-  CartMandate.
-  See: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
-  """
-  for artifact in (artifacts or []):
-    for part in (artifact.parts or []):
-      data = getattr(part.root, "data", None)
-      if data and "age_verification_required" in data:
-        return bool(data["age_verification_required"])
-  return False
 
 
 def _collect_risk_data(tool_context: ToolContext) -> dict:

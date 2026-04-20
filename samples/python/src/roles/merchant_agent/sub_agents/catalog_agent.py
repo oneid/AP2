@@ -50,10 +50,12 @@ from common.system_utils import DEBUG_MODE_INSTRUCTIONS
 # This is a demo heuristic — in a production system the merchant's catalogue
 # would carry explicit age-restriction metadata rather than relying on keyword
 # matching.
-# AP2 EXTENSION: The AP2 spec does not define a mechanism for merchants to
-# signal age restrictions within a CartMandate or cart response. We add the
-# `age_verification_required` DataPart as a non-spec extension so the shopping
-# agent can trigger identity verification with the appropriate UX.
+# AP2 EXTENSION: The AP2 spec defines no mechanism for merchants to signal
+# verification requirements within a cart. We set verification_requirements
+# on CartContents — the object the merchant cryptographically signs — so the
+# requirement is bound to the offer and travels with it. This follows the
+# precedent of user_cart_confirmation_required and is proposed as a natural
+# typed extension to the CartContents schema.
 # See: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
 _AGE_RESTRICTED_KEYWORDS = frozenset({
     "wine", "beer", "ale", "lager", "stout", "cider",
@@ -100,16 +102,6 @@ async def find_items_workflow(
   try:
     items: list[PaymentItem] = llm_response.parsed
     current_time = datetime.now(timezone.utc)
-    item_count = 0
-    for item in items:
-      item_count += 1
-      await _create_and_add_cart_mandate_artifact(
-          item,
-          item_count,
-          current_time,
-          updater,
-          os.environ.get("PAYMENT_METHOD", "CARD"),
-      )
 
     # Dual-layer age restriction detection: the LLM was instructed to append
     # '[Age 18+ required]' to restricted item labels; we also verify here with
@@ -119,11 +111,23 @@ async def find_items_workflow(
         any(kw in item.label.lower() for kw in _AGE_RESTRICTED_KEYWORDS)
         for item in items
     )
+    verification_requirements = ["age_over_18"] if age_verification_required else None
+
+    item_count = 0
+    for item in items:
+      item_count += 1
+      await _create_and_add_cart_mandate_artifact(
+          item,
+          item_count,
+          current_time,
+          updater,
+          os.environ.get("PAYMENT_METHOD", "CARD"),
+          verification_requirements,
+      )
 
     risk_data = _collect_risk_data(updater)
     updater.add_artifact([
         Part(root=DataPart(data={"risk_data": risk_data})),
-        Part(root=DataPart(data={"age_verification_required": age_verification_required})),
     ])
     await updater.complete()
   except ValidationError as e:
@@ -140,6 +144,7 @@ async def _create_and_add_cart_mandate_artifact(
     current_time: datetime,
     updater: TaskUpdater,
     payment_method: str,
+    verification_requirements: list[str] | None = None,
 ) -> None:
   """Creates a CartMandate and adds it as an artifact."""
   if payment_method == "x402":
@@ -186,6 +191,7 @@ async def _create_and_add_cart_mandate_artifact(
       payment_request=payment_request,
       cart_expiry=(current_time + timedelta(minutes=30)).isoformat(),
       merchant_name="Generic Merchant",
+      verification_requirements=verification_requirements,
   )
 
   cart_mandate = CartMandate(contents=cart_contents)
