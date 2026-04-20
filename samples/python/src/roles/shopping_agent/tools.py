@@ -138,6 +138,8 @@ async def request_identity_verification(
       .add_text("verify_identity")
       .add_data("verification_requirements", {
           "age_over_18": True,
+          "profile": cart_mandate is None,
+          "date_of_birth": cart_mandate is None,
           "valid_until": valid_until,
       })
       .add_data("debug_mode", debug_mode)
@@ -145,6 +147,7 @@ async def request_identity_verification(
   )
   task = await oneid_identity_provider_client.send_a2a_message(message)
   tool_context.state["oneid_task_id"] = task.id
+  tool_context.state["oneid_include_profile"] = cart_mandate is None
 
   if task.status and task.status.message:
     for part in (task.status.message.parts or []):
@@ -208,6 +211,8 @@ async def complete_identity_verification(
       .add_text("verify_identity")
       .add_data("verification_requirements", {
           "age_over_18": True,
+          "profile": tool_context.state.get("oneid_include_profile", False),
+          "date_of_birth": tool_context.state.get("oneid_include_profile", False),
           "valid_until": valid_until,
       })
       .add_data("challenge_response", confirmation)

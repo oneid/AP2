@@ -44,14 +44,26 @@ from common import message_utils
 # See: https://ap2-protocol.org/specification/#roadmap
 IDENTITY_CREDENTIAL_DATA_KEY = "oneid.IdentityCredential"
 
-# A structurally realistic but cryptographically invalid mock JWT for demo use.
-# TODO(production): remove _MOCK_JWT entirely. The real JWT is issued by the
-# OneID token endpoint after the user completes bank authentication and is
-# returned as a signed ES256 vc+jwt. See _complete_identity_verification below.
-_MOCK_JWT = (
+# Structurally realistic but cryptographically invalid mock JWTs for demo use.
+# TODO(production): remove both. The real JWT is issued by the OneID token
+# endpoint after the user completes bank authentication and is returned as a
+# signed ES256 vc+jwt. See _complete_identity_verification below.
+
+# Age verification only (HITL): credentialSubject contains age_over_18 only.
+_MOCK_JWT_AGE = (
     "eyJhbGciOiJFUzI1NiIsInR5cCI6InZjK2p3dCJ9"
     ".eyJzdWIiOiJ1c2VyIiwiaXNzIjoiaHR0cHM6Ly9vbmVpZC51ayIsImlhdCI6MTc0NTA3"
     "MDAwMCwidmMiOnsiY3JlZGVudGlhbFN1YmplY3QiOnsiYWdlX292ZXJfMTgiOnRydWV9fX0"
+    ".DEMO_SIGNATURE_NOT_CRYPTOGRAPHICALLY_VALID"
+)
+
+# Full identity (HOOTL): credentialSubject contains openid, profile, date_of_birth, age_over_18.
+_MOCK_JWT_IDENTITY = (
+    "eyJhbGciOiJFUzI1NiIsInR5cCI6InZjK2p3dCJ9"
+    ".eyJzdWIiOiJ1c2VyIiwiaXNzIjoiaHR0cHM6Ly9vbmVpZC51ayIsImlhdCI6MTc0NTA3"
+    "MDAwMCwidmMiOnsiY3JlZGVudGlhbFN1YmplY3QiOnsib3BlbmlkIjp0cnVlLCJwcm9maWxlIjp7"
+    "ImdpdmVuX25hbWUiOiJCdWdzIiwiZmFtaWx5X25hbWUiOiJCdW5ueSIsIm5hbWUiOiJCdWdzIEJ1"
+    "bm55In0sImRhdGVfb2ZfYmlydGgiOiIxOTQwLTA3LTI3IiwiYWdlX292ZXJfMTgiOnRydWV9fX0"
     ".DEMO_SIGNATURE_NOT_CRYPTOGRAPHICALLY_VALID"
 )
 
@@ -87,8 +99,12 @@ async def handle_verify_identity(
         message_utils.find_data_part("challenge_response", data_parts) or ""
     )
     if challenge_response:
+      include_profile = bool(verification_requirements.get("profile"))
       await _complete_identity_verification(
-          updater, auth_code=challenge_response, valid_until=valid_until
+          updater,
+          auth_code=challenge_response,
+          valid_until=valid_until,
+          include_profile=include_profile,
       )
     else:
       # Re-issue the challenge if no response was provided.
@@ -156,6 +172,7 @@ async def _complete_identity_verification(
     updater: TaskUpdater,
     auth_code: str = "",
     valid_until: str | None = None,
+    include_profile: bool = False,
 ) -> None:
   """Returns the mock JWT Verifiable Credential after successful authentication.
 
@@ -204,19 +221,38 @@ async def _complete_identity_verification(
   # were requested and confirmed. The verification method (e.g. which bank
   # or document provider was used) is an internal OneID detail and is NOT
   # returned to the Relying Party.
+  if include_profile:
+    credential_subject = {
+        "verified_scopes": ["openid", "profile", "date_of_birth", "age_over_18"],
+        "openid": True,
+        "profile": {
+            "given_name": "Bugs",
+            "family_name": "Bunny",
+            "name": "Bugs Bunny",
+        },
+        "date_of_birth": "1940-07-27",
+        "age_over_18": True,
+        "assurance_level": "high",
+        "framework": "UK_DIATF",
+    }
+    mock_jwt = _MOCK_JWT_IDENTITY
+  else:
+    credential_subject = {
+        "verified_scopes": ["age_over_18", "openid"],
+        "age_over_18": True,
+        "assurance_level": "high",
+        "framework": "UK_DIATF",
+    }
+    mock_jwt = _MOCK_JWT_AGE
+
   credential = {
       "type": "VerifiableCredential",
       "issuer": "https://oneid.uk",
       "issuance_date": datetime.now(timezone.utc).isoformat(),
-      "credential_subject": {
-          "verified_scopes": ["age_over_18", "openid"],
-          "age_over_18": True,
-          "assurance_level": "high",
-          "framework": "UK_DIATF",
-      },
+      "credential_subject": credential_subject,
       "proof": {
           "type": "jwt",
-          "jwt": _MOCK_JWT,
+          "jwt": mock_jwt,
       },
   }
   if valid_until:
