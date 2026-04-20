@@ -225,8 +225,8 @@ async def complete_identity_verification(
   for artifact in (task.artifacts or []):
     for part in (artifact.parts or []):
       data = getattr(part.root, "data", None)
-      if data and "oneid.IdentityCredential" in data:
-        identity_credential = data["oneid.IdentityCredential"]
+      if data and "ap2.identityCredential" in data:
+        identity_credential = data["ap2.identityCredential"]
         break
 
   if identity_credential:

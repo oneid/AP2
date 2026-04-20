@@ -6,9 +6,10 @@ completed, or communicated between agents via A2A. This entire module is a
 demo extension illustrating how such a role *could* be integrated within the
 AP2 agent-to-agent trust model.
 
-The verified credential returned here (oneid.IdentityCredential) is a
-non-standard data key. In a future AP2 revision, a canonical mechanism for
-conveying identity assertions between agents would make this key unnecessary.
+The verified credential returned here uses the key ap2.identityCredential —
+a proposed generic key for the Identity Credential Provider role. In a future
+AP2 revision, a canonical mechanism for conveying identity assertions between
+agents would standardise this key.
 See the AP2 roadmap: https://ap2-protocol.org/specification/#roadmap
 
 OneID verifies user identity and returns a JWT Verifiable Credential
@@ -42,7 +43,7 @@ from common import message_utils
 # by OneID. AP2 v0.1 defines no canonical key for user-side identity
 # assertions travelling between agents.
 # See: https://ap2-protocol.org/specification/#roadmap
-IDENTITY_CREDENTIAL_DATA_KEY = "oneid.IdentityCredential"
+IDENTITY_CREDENTIAL_DATA_KEY = "ap2.identityCredential"
 
 # Structurally realistic but cryptographically invalid mock JWTs for demo use.
 # TODO(production): remove both. The real JWT is issued by the OneID token
