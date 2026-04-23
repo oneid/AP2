@@ -88,7 +88,25 @@ async def handle_search_payment_methods(
         "user_email is required for search_payment_methods"
     )
   if not method_data:
-    raise ValueError("method_data is required for search_payment_methods")
+    # AP2 EXTENSION (HOOTL flow): The AP2 spec does not define how a
+    # Credentials Provider should respond when no CartMandate is present
+    # (i.e. when the user is pre-authorising a payment method at delegation
+    # time rather than at checkout). We return all of the user's payment
+    # methods unfiltered so the shopping agent can present them for selection.
+    # In a production system a separate "list payment methods" endpoint would
+    # be more appropriate than overloading the merchant-filtered search.
+    # See: https://ap2-protocol.org/specification/#52-human-not-present-transaction
+    payment_methods = account_manager.get_account_payment_methods(user_email)
+    if os.environ.get("PAYMENT_METHOD") == "x402":
+      payment_methods = [m for m in payment_methods if m.get("brand") == "x402"]
+    else:
+      payment_methods = [m for m in payment_methods if m.get("brand") != "x402"]
+    aliases = {
+        "payment_method_aliases": _get_payment_method_aliases(payment_methods)
+    }
+    await updater.add_artifact([Part(root=DataPart(data=aliases))])
+    await updater.complete()
+    return
 
   merchant_method_data_list = [
       PaymentMethodData.model_validate(data) for data in method_data

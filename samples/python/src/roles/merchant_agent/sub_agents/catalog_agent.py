@@ -46,6 +46,26 @@ from common import message_utils
 from common.system_utils import DEBUG_MODE_INSTRUCTIONS
 
 
+# Keywords used to detect age-restricted items in LLM-generated product labels.
+# This is a demo heuristic — in a production system the merchant's catalogue
+# would carry explicit age-restriction metadata rather than relying on keyword
+# matching.
+# AP2 EXTENSION: The AP2 spec defines no mechanism for merchants to signal
+# verification requirements within a cart. We set verification_requirements
+# on CartContents — the object the merchant cryptographically signs — so the
+# requirement is bound to the offer and travels with it. This follows the
+# precedent of user_cart_confirmation_required and is proposed as a natural
+# typed extension to the CartContents schema.
+# See: https://ap2-protocol.org/topics/core-concepts/#cart-mandate
+_AGE_RESTRICTED_KEYWORDS = frozenset({
+    "wine", "beer", "ale", "lager", "stout", "cider",
+    "whisky", "whiskey", "vodka", "gin", "rum", "brandy",
+    "champagne", "prosecco", "spirit", "liqueur", "bourbon",
+    "alcohol", "tobacco", "cigarette", "cigar", "vape",
+    "age 18+", "[age 18+ required]",
+})
+
+
 async def find_items_workflow(
     data_parts: list[dict[str, Any]],
     updater: TaskUpdater,
@@ -64,6 +84,10 @@ async def find_items_workflow(
 
         You MUST exclude all branding from the PaymentItem `label` field.
 
+        If any item is typically age-restricted (alcohol, wine, beer, spirits,
+        tobacco, or cigarettes), you MUST append ' [Age 18+ required]' to that
+        item's label field.
+
     %s
         """ % DEBUG_MODE_INSTRUCTIONS
 
@@ -77,8 +101,18 @@ async def find_items_workflow(
   )
   try:
     items: list[PaymentItem] = llm_response.parsed
-
     current_time = datetime.now(timezone.utc)
+
+    # Dual-layer age restriction detection: the LLM was instructed to append
+    # '[Age 18+ required]' to restricted item labels; we also verify here with
+    # a deterministic keyword check so the flag is reliable regardless of LLM
+    # compliance. Both checks run — the label provides user-visible context.
+    age_verification_required = any(
+        any(kw in item.label.lower() for kw in _AGE_RESTRICTED_KEYWORDS)
+        for item in items
+    )
+    verification_requirements = ["age_over_18"] if age_verification_required else None
+
     item_count = 0
     for item in items:
       item_count += 1
@@ -88,7 +122,9 @@ async def find_items_workflow(
           current_time,
           updater,
           os.environ.get("PAYMENT_METHOD", "CARD"),
+          verification_requirements,
       )
+
     risk_data = _collect_risk_data(updater)
     updater.add_artifact([
         Part(root=DataPart(data={"risk_data": risk_data})),
@@ -108,6 +144,7 @@ async def _create_and_add_cart_mandate_artifact(
     current_time: datetime,
     updater: TaskUpdater,
     payment_method: str,
+    verification_requirements: list[str] | None = None,
 ) -> None:
   """Creates a CartMandate and adds it as an artifact."""
   if payment_method == "x402":
@@ -154,6 +191,7 @@ async def _create_and_add_cart_mandate_artifact(
       payment_request=payment_request,
       cart_expiry=(current_time + timedelta(minutes=30)).isoformat(),
       merchant_name="Generic Merchant",
+      verification_requirements=verification_requirements,
   )
 
   cart_mandate = CartMandate(contents=cart_contents)

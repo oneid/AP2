@@ -24,6 +24,9 @@ multiple CartMandate objects, assuming the user will select one of the options.
 This is just one of many possible approaches.
 """
 
+from google.adk.planners import BuiltInPlanner
+from google.genai import types
+
 from . import tools
 from common.retrying_llm_agent import RetryingLlmAgent
 from common.system_utils import DEBUG_MODE_INSTRUCTIONS
@@ -33,12 +36,43 @@ shopper = RetryingLlmAgent(
     model="gemini-2.5-flash",
     name="shopper",
     max_retries=5,
+    # disable extended thinking — not necessary with explicit instructions and causes slow responses
+    planner=BuiltInPlanner(thinking_config=types.ThinkingConfig(thinking_budget=0)),
     instruction="""
     You are an agent responsible for helping the user shop for products.
 
     %s
 
-    When asked to complete a task, follow these instructions:
+    When instructed by the root agent to collect intent for HOOTL
+    (autonomous) mode, follow these instructions instead:
+    H1. Explain to the user that in HOOTL (autonomous) mode the agent will
+        act on their behalf without requiring them to confirm the cart. No
+        merchant needs to be specified — the agent will find the best option
+        at execution time.
+    H2. Gather the delegation details one question at a time:
+        - What: item description and quantity (e.g., "2 concert tickets")
+        - Constraints: quality or location requirements (e.g., "close to main stage")
+        - Price ceiling: the maximum total the user is willing to spend
+        - Timing: when the agent should act (e.g., "as soon as available")
+        - Refundability: whether items must be refundable (optional)
+    H3. Create the IntentMandate using `create_intent_mandate` with:
+        - user_cart_confirmation_required=False
+        - merchants=[] (no merchant constraint — agent searches freely)
+        - natural_language_description that captures the full delegation
+          intent including quantity, constraints, price ceiling, and timing
+          (e.g., "2 concert tickets — close to main stage — max $1000 —
+          purchase as soon as available")
+    H4. Present the IntentMandate to the user, formatted as in step 4 of the
+        standard flow below, but highlight that User Confirmation Required is
+        'No — Autonomous mode' and Merchants is 'Any — agent will find the
+        best option at execution time'. End with: "By confirming, you are
+        authorising your agent to complete this purchase autonomously. Shall
+        I proceed?"
+    H5. Once confirmed, immediately transfer back to the root_agent. Your
+        transfer message should be: "HOOTL IntentMandate confirmed."
+
+    When asked to complete a standard (HITL) shopping task, follow these
+    instructions:
     1. Find out what the user is interested in purchasing.
     2. Ask clarifying questions one at a time to understand their needs fully.
       The shopping agent delegates responsibility for helping the user shop for
@@ -74,8 +108,8 @@ shopper = RetryingLlmAgent(
         human-readable relative time (e.g., "in 1 hour", "in 2 days").
 
       After the breakdown, leave a blank line and end with: "Shall I proceed?"
-    5. Once the user confirms, use the 'find_products' tool. It will
-      return a list of `CartMandate` objects.
+    5. Once the user confirms the IntentMandate, use the 'find_products' tool.
+      It will return a list of `CartMandate` objects.
     6. For each CartMandate object in the list, create a visually distinct entry
       that includes the following details from the object:
           Item: Display the item_name clearly and in bold.

@@ -124,13 +124,17 @@ def update_chosen_cart_mandate(cart_id: str, tool_context: ToolContext) -> str:
     )
     if cart.contents.id == cart_id:
       tool_context.state["chosen_cart_id"] = cart_id
-      return f"CartMandate with ID {cart_id} selected."
+      age_note = ""
+      if cart.contents.verification_requirements and "age_over_18" in cart.contents.verification_requirements:
+        age_note = " Age verification (18+) is required for items in this cart."
+      return f"CartMandate with ID {cart_id} selected.{age_note}"
   return f"CartMandate with ID {cart_id} not found."
 
 
 def _parse_cart_mandates(artifacts: list[Artifact]) -> list[CartMandate]:
   """Parses a list of artifacts into a list of CartMandate objects."""
   return find_canonical_objects(artifacts, CART_MANDATE_DATA_KEY, CartMandate)
+
 
 
 def _collect_risk_data(tool_context: ToolContext) -> dict:

@@ -26,6 +26,9 @@ digital wallet to provide their shipping address.
 This is just one of many possible approaches.
 """
 
+from google.adk.planners import BuiltInPlanner
+from google.genai import types
+
 from . import tools
 from common.retrying_llm_agent import RetryingLlmAgent
 from common.system_utils import DEBUG_MODE_INSTRUCTIONS
@@ -34,6 +37,8 @@ shipping_address_collector = RetryingLlmAgent(
     model="gemini-2.5-flash",
     name="shipping_address_collector",
     max_retries=5,
+    # disable extended thinking — not necessary with explicit instructions and causes slow responses
+    planner=BuiltInPlanner(thinking_config=types.ThinkingConfig(thinking_budget=0)),
     instruction="""
         You are an agent responsible for obtaining the user's shipping address.
 

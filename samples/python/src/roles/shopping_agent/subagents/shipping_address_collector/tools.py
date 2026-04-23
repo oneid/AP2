@@ -18,6 +18,8 @@ Each agent uses individual tools to handle distinct tasks throughout the
 shopping and purchasing process.
 """
 
+import uuid
+
 from a2a.types import Artifact
 from google.adk.tools.tool_context import ToolContext
 
@@ -41,9 +43,17 @@ async def get_shipping_address(
   Returns:
     The user's shipping address.
   """
+  # In HITL flows shopping_context_id is set by find_products. In HOOTL
+  # there is no find_products call, so we generate a fresh context ID and
+  # store it so all subsequent credential-provider calls share the same one.
+  context_id = tool_context.state.get("shopping_context_id")
+  if not context_id:
+    context_id = str(uuid.uuid4())
+    tool_context.state["shopping_context_id"] = context_id
+
   message = (
       A2aMessageBuilder()
-      .set_context_id(tool_context.state["shopping_context_id"])
+      .set_context_id(context_id)
       .add_text("Get the user's shipping address.")
       .add_data("user_email", user_email)
       .build()
